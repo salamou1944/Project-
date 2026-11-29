@@ -1,0 +1,167 @@
+{
+  "canonical_source": "github:block/ide-metrics-plugin",
+  "repo": "block/ide-metrics-plugin",
+  "revision_sha": "b837ca5b0c2821e64f8f1c133eab21b7a88ca39b",
+  "default_branch": "main",
+  "pushed_at": "2026-11-25T00:19:45Z",
+  "repo_updated_at": "2026-11-02T15:08:32Z",
+  "license": "Apache-2.0",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": ".github/workflows/publish-ide-metrics-plugin.yml",
+      "sha": null,
+      "content_sha256": "e52604191cad6bcb526e9f5830db6c0ad6a530a79aa57fdcdb0c9be890f2d59e",
+      "score": 126,
+      "content": "name: Publish IDE plugin\n\non:\n  push:\n    tags:\n      - 'v*'\n  workflow_dispatch:\n    inputs:\n      reason:\n        description: 'Reason for manual run'\n        required: false\n\njobs:\n  publish:\n    name: Publish the IJ Plugin\n    runs-on: ubuntu-latest\n    if: github.repository == 'block/ide-metrics-plugin'\n\n    steps:\n      # Free disk space to avoid running into \"No space left on device\" errors\n      # when downloading multiple versions of IntelliJ for plugin verification\n#      - name: Maximize Build Space\n#        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1\n#        with:\n#          tool-cache: true\n\n      - name: Checkout\n        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5\n\n      - name: Fetch tags\n        run: git fetch --tags\n\n      - name: Setup java\n        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4\n        with:\n          distribution: 'zulu'\n          java-version: 17\n\n      - name: Validate Gradle Wrapper\n        uses: gradle/actions/wrapper-validation@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Setup Gradle\n        uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n#      - name: Check IDE plugin\n#        run: './gradlew :check -s'\n\n      - name: Publish\n        env:\n          JETBRAINS_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_SQUARE_PLUGINS }}\n        run: |\n          export IJ_PLUGIN_VERSION=$(git describe --tags --abbrev=0 | sed s,^v,,)\n          echo \"IJ_PLUGIN_VERSION=$IJ_PLUGIN_VERSION\" >> $GITHUB_ENV\n\n          ./gradlew :publishPlugin\n"
+    },
+    {
+      "path": ".github/workflows/pr.yml",
+      "sha": null,
+      "content_sha256": "2cd82b11502b73030e815fb5c11ebf78b732862e24f2fcff4e1aecd3d548567c",
+      "score": 126,
+      "content": "name: Test\n\non:\n  pull_request:\n    paths-ignore:\n      - '*.md'\n  workflow_dispatch:\n    inputs:\n      reason:\n        description: 'Reason for manual run'\n        required: false\n\nconcurrency:\n  group: build-${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  gradle:\n    strategy:\n      matrix:\n        os: [ ubuntu-latest ]\n    runs-on: ${{ matrix.os }}\n    steps:\n      # Free disk space to avoid running into \"No space left on device\" errors\n      # when downloading multiple versions of IntelliJ for plugin verification\n      - name: Maximize Build Space\n        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1\n        with:\n          tool-cache: true\n          # This step takes several minutes and doesn't save that much space\n          large-packages: false\n\n      - name: Checkout\n        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n\n      - name: Setup Java\n        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4\n        with:\n          distribution: 'zulu'\n          java-version: 17\n\n      - name: Validate Gradle Wrapper\n        uses: gradle/actions/wrapper-validation@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Setup Gradle\n        uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Check non-IDE plugin\n        run: './gradlew check -x :check -s'\n\n      # TODO(tsr): skipping :verifyPlugin because:\n      #  https://cash.slack.com/archives/C01E5T99NMA/p1761861080440779\n      - name: Check IDE plugin\n        run: './gradlew :check -x :verifyPlugin -s'\n\n      - name: Dependency Analysis\n        run: './gradlew :buildHealth -s'\n"
+    },
+    {
+      "path": ".github/workflows/publish-gradle-plugin.yml",
+      "sha": null,
+      "content_sha256": "7ac68f9258e78409d75e3da3bad22868793a92f014cc81ecdc5cb2cd6e000bcb",
+      "score": 126,
+      "content": "name: Publish gradle plugin and dependencies\n\non:\n  workflow_dispatch:\n    inputs:\n      reason:\n        description: 'Reason for manual run'\n        required: false\n\npermissions:\n  contents: read\n\njobs:\n  publish:\n    env:\n      ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.SONATYPE_CENTRAL_USERNAME }}\n      ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.SONATYPE_CENTRAL_PASSWORD }}\n      ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SECRET_KEY }}\n      ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SECRET_PASSPHRASE }}\n    runs-on: ubuntu-latest\n    if: github.repository == 'block/ide-metrics-plugin' && github.ref == 'refs/heads/main'\n\n    steps:\n      - name: Checkout\n        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n\n      - name: Setup Java\n        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4\n        with:\n          distribution: 'zulu'\n          java-version: 17\n\n      - name: Validate Gradle Wrapper\n        uses: gradle/actions/wrapper-validation@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Setup Gradle\n        uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Check non-IDE plugin\n        run: './gradlew check -x :check -s'\n\n      - name: Publish artifacts\n        run: './gradlew publishAllPublicationsToMavenCentralRepository -s --no-configuration-cache'\n"
+    },
+    {
+      "path": ".github/workflows/push.yml",
+      "sha": null,
+      "content_sha256": "1babd49a93f16d5eac2c339bb0f3786aa494efbe3a092d6c0b9a4c55b42c9a4d",
+      "score": 126,
+      "content": "name: Main\n\non:\n  push:\n    branches:\n      - main\n    paths-ignore:\n      - '*.md'\n  workflow_dispatch:\n    inputs:\n      reason:\n        description: 'Reason for manual run'\n        required: false\n\nconcurrency:\n  group: build-${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  gradle:\n    strategy:\n      matrix:\n        os: [ ubuntu-latest ]\n    runs-on: ${{ matrix.os }}\n    steps:\n      # Free disk space to avoid running into \"No space left on device\" errors\n      # when downloading multiple versions of IntelliJ for plugin verification\n      - name: Maximize Build Space\n        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1\n        with:\n          tool-cache: true\n\n      - name: Checkout\n        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n\n      - name: Setup java\n        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4\n        with:\n          distribution: 'zulu'\n          java-version: 17\n\n      - name: Validate Gradle Wrapper\n        uses: gradle/actions/wrapper-validation@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Setup Gradle\n        uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4\n\n      - name: Check non-IDE plugin\n        run: './gradlew check -x :check -s'\n\n      - name: Check IDE plugin\n        run: './gradlew :check -s'\n\n      - name: Dependency Analysis\n        run: './gradlew :buildHealth -s'\n"
+    },
+    {
+      "path": ".github/workflows/auto-idea-version-upgrad.yml",
+      "sha": null,
+      "content_sha256": "c321210d9ff07d00be59963d67dacecb009f26fa8c578146e078266f7e110b51",
+      "score": 126,
+      "content": "name: Idea major version upgrade\n\non:\n  workflow_dispatch:\n  schedule:\n    - cron:  '0 0 * * *'\n\njobs:\n  upgrade:\n    name: Check for idea version updates\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n\n      - run: ./scripts/upgrade-major-versions.sh\n\n      - name: Create Pull Request\n        uses: peter-evans/create-pull-request@271a8d0340265f705b14b6d32b9829c1cb33d45e # v7\n        with:\n          branch: auto/idea-major-version-upgrade\n          delete-branch: true\n          title: \"[Automatic] Upgrade of the idea major versions\"\n"
+    },
+    {
+      "path": ".github/workflows/tag-changes.yml",
+      "sha": null,
+      "content_sha256": "1bd3d1a82d771b345ec02cc63d88f5306de042506577552f103e3b06b744dc63",
+      "score": 126,
+      "content": "name: Update Version on Changes\n\non:\n  schedule:\n    - cron:  '0 2 * * *' # daily at 2am.\n  workflow_dispatch:\n    inputs:\n      reason:\n        description: 'Reason for manual run'\n        required: false\n\njobs:\n  upgrade:\n    name: Check for updates\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n        with:\n          fetch-depth: 0\n\n      - name: Check for changes # checks if there are changes since the last tag\n        id: check-changes\n        run: |\n          TAG=$(git describe --abbrev=0 --tags)\n          if [ \"$(git rev-list -n 1 main)\" == \"$(git rev-list -n 1 $TAG)\" ]; then\n            echo \"::set-output name=version::$(echo '')\"\n          else\n            VERSION=\"${TAG#v}\"\n            echo \"::set-output name=version::$(echo \"$VERSION\")\"\n          fi\n\n      - name: Bump version\n        id: bump-semver\n        uses: actions-ecosystem/action-bump-semver@34e334551143a5301f38c830e44a22273c6ff5c5 # v1\n        if: steps.check-changes.outputs.version != ''\n        with:\n          current_version: ${{ steps.check-changes.outputs.version }}\n          level: patch\n\n      - name: Push tag\n        uses: mathieudutour/github-tag-action@a22cf08638b34d5badda920f9daf6e72c477b07b # v6.2\n        if: steps.check-changes.outputs.version != ''\n        with:\n          github_token: ${{ secrets.GITHUB_TOKEN }}\n          custom_tag: '${{ steps.bump-semver.outputs.new_version }}'\n          release_branches: 'main'"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "90f16c3968d44f918d6ec3eb9f9b830596b1e8605bc53a6a7b6b7de83f35349b",
+      "score": 100,
+      "content": "# Block IDE Metrics Plugin\n\nhttps://github.com/block/ide-metrics-plugin\nhttps://plugins.jetbrains.com/plugin/28394-build-sync-metrics\n\n## Usage\n\nThe plugin records IDE sync metrics for Gradle projects, and for Bazel projects when the **Bazel by JetBrains** plugin (`org.jetbrains.bazel`) is installed. Bazel syncs report duration, module count, and outcome (succeeded/partially_succeeded/failed/cancelled, observed via the IDE's Sync view since the Bazel plugin's public API does not expose success/failure; falls back to \"finished\" if the outcome cannot be determined). Per-phase timings are not available for Bazel.\n\nThis plugin supports two telemetry backends. The plugin automatically detects which backend to use based on the URL you configure. The endpoint is read from `gradle.properties` at the project root. A repo that doesn't use Gradle (e.g. Bazel) can instead put the same properties in a file named `ide-metrics-plugin.config-file` at the project root (the same file `gradle.properties` can delegate to, see [Advanced: Delegate Config File](#advanced-delegate-config-file)).\n\n### Option 1: Eventstream\n\nConfigure with your eventstream server endpoint:\n\n```properties\n# gradle.properties\nide-metrics-plugin.event-stream-endpoint=<endpoint>\n```\n\n### Option 2: Google Forms (Simpler Setup)\n\nFor users who want a simpler setup without infrastructure, use Google Forms:\n\n#### Setup Steps\n\n1. **Create Google Form**\n   - Create a new Google Form with fields for the metrics you want to track\n   - Add short answer text fields\n   - Name each field with a descriptive label (e.g., \"Sync Type\", \"Sync Time\")\n\n2. **Generate Prefilled Link**\n   - Click the three dots (⋮) → \"Get pre-filled link\"\n   - Fill each field with its placeholder code (see table below)\n   - Click \"Get Link\" and copy the URL\n\n3. **Configure Plugin**\n   - Add to your project's `gradle.properties`:\n     ```properties\n     ide-metrics-plugin.event-stream-endpoint=<your-prefilled-google-forms-url>\n     ```\n\n#### Placeholder Codes\n\nUse these exact placeholder codes when generating your prefilled link:\n\n| Field | Placeholder Code | Description |\n|-------|------------------|-------------|\n| Sync Type | `SYNC_TYPE` | succeeded/failed/cancelled for Gradle; succeeded/partially_succeeded/failed/cancelled (or finished) for Bazel |\n| Build Tool | `BUILD_TOOL` | gradle or bazel |\n| Sync Time | `SYNC_TIME` | Total duration in milliseconds |\n| Configure Included Builds Duration | `CONFIGURE_INCLUDED_BUILDS_DURATION` | Phase duration in ms |\n| Configure Root Project Duration | `CONFIGURE_ROOT_PROJECT_DURATION` | Phase duration in ms |\n| Gradle Execution Duration | `GRADLE_EXECUTION_DURATION` | Phase duration in ms |\n| Gradle Duration | `GRADLE_DURATION` | Total gradle phase in ms |\n| IDE Duration | `IDE_DURATION` | IDE processing phase in ms |\n| JVM Total Memory | `JVM_TOTAL_MEMORY` | Bytes as string |\n| JVM Free Memory | `JVM_FREE_MEMORY` | Bytes as string |\n| Available Processors | `AVAILABLE_PROCESSORS` | CPU core count |\n| CPU Name | `CPU_NAME` | CPU brand string |\n| Number of Modules | `NUMBER_OF_MODULES` | Module count |\n| Active Workspace | `ACTIVE_WORKSPACE` | Active workspace name |\n| Error Message | `ERROR_MESSAGE` | Error details if sync failed |\n| Studio Version | `STUDIO_VERSION` | Android Studio version |\n| Toolkit Version | `TOOLKIT_VERSION` | Plugin version |\n| AGP Version | `AGP_VERSION` | Android Gradle Plugin version |\n| Gradle Version | `GRADLE_VERSION` | Gradle version |\n| Isolated Projects Enabled | `ISOLATED_PROJECTS_ENABLED` | Whether org.gradle.isolated-projects was enabled for the sync |\n| IntelliJ Core Version | `INTELLIJ_CORE_VERSION` | IntelliJ Core version |\n| User LDAP | `USER_LDAP` | System username |\n| OS System Architecture | `OS_SYSTEM_ARCHITECTURE` | OS architecture |\n| Artifact Sync Enabled | `ARTIFACT_SYNC_ENABLED` | Artifact sync flag |\n| Active Root Project Name | `ACTIVE_ROOT_PROJECT_NAME` | Gradle root project name |\n| SA Toolbox Channel | `SA_TOOLBOX_CHANNEL` | Toolbox channel |\n| Sync Trace ID | `SYNC_TRACE_ID` | Correlation ID |\n\n**Note**: You don't need to include all fields. Only add the fields you want to track. Unknown placeholders will be skipped.\n\n#### Example Prefilled URL\n\n```\nhttps://docs.google.com/forms/d/e/FORM_ID/formResponse?usp=pp_url&entry.1=SYNC_TYPE&entry.2=SYNC_TIME&entry.3=CONFIGURE_INCLUDED_BUILDS_DURATION&...\n```\n\n**Note**: The plugin automatically detects which backend to use based on the URL:\n- URLs containing `docs.google.com` → Google Forms\n- All other URLs → Eventstream\n\n### Advanced: Delegate Config File\n\nBoth approaches support delegate config files:\n\n```\n# gradle.properties\nide-metrics-plugin.config-file=<relative path to preferred config file>\n```\nand\n```\n# preferred-config-file.properties\nide-metrics-plugin.event-stream-endpoint=<endpoint>\n```\n\nIf there is no `gradle.properties` (e.g. a Bazel repo), the plugin reads a file named `ide-metrics-plugin.config-file` at the project root directly.\n"
+    },
+    {
+      "path": "kotlin-eventstream2/README.md",
+      "sha": null,
+      "content_sha256": "b1aaebd25eb07fa74e9fc32eb4860674cbdb5bbf84f3862b0f1ee8226f93af8c",
+      "score": 98,
+      "content": "# Kotlin Eventstream2\n\nA thin client for Kotlin/Java (JVM/Android) to send events to Eventstream2.\n"
+    },
+    {
+      "path": "kotlin-eventstream2/protos/README.md",
+      "sha": null,
+      "content_sha256": "ebaa92572f615525cbac497365678837b5e5726ad4b21a3e565e7990d7143f98",
+      "score": 96,
+      "content": "This code was originally generated with Wire and then checked in.\n"
+    },
+    {
+      "path": "gradle-tooling-extension/src/main/java/xyz/block/idea/telemetry/gradle/tooling/DefaultIsolatedProjectsModel.java",
+      "sha": null,
+      "content_sha256": "aaf0275dba440106b1c22c9d36539b93cae9d19426f11ec059515cb2148d5485",
+      "score": 90,
+      "content": "package xyz.block.idea.telemetry.gradle.tooling;\n\npublic final class DefaultIsolatedProjectsModel implements IsolatedProjectsModel {\n  private static final long serialVersionUID = 1L;\n\n  private final boolean enabled;\n\n  public DefaultIsolatedProjectsModel(boolean enabled) {\n    this.enabled = enabled;\n  }\n\n  @Override\n  public boolean isEnabled() {\n    return enabled;\n  }\n\n  @Override\n  public String toString() {\n    return \"IsolatedProjectsModel(enabled=\" + enabled + \")\";\n  }\n}\n"
+    },
+    {
+      "path": "gradle-tooling-extension/src/main/java/xyz/block/idea/telemetry/gradle/tooling/IsolatedProjectsModelBuilder.java",
+      "sha": null,
+      "content_sha256": "0d8299d0dd7e14ca6e95dff2570aa5c106b53db08855c752da9ef4d40728cfc8",
+      "score": 90,
+      "content": "package xyz.block.idea.telemetry.gradle.tooling;\n\nimport javax.inject.Inject;\nimport org.gradle.api.Project;\nimport org.gradle.api.configuration.BuildFeatures;\nimport org.jetbrains.plugins.gradle.tooling.ModelBuilderService;\n\n/**\n * Builds {@link IsolatedProjectsModel} inside the Gradle daemon by asking Gradle's\n * {@link BuildFeatures} service, so the value reflects whatever Gradle actually resolved from\n * command line flags, system properties, gradle.properties and init scripts.\n *\n * <p>Requested as a build-level model, so {@code project} is the root project of the build.\n * Only that project's build-scoped services are touched, which keeps this safe under isolated\n * projects itself.\n */\npublic final class IsolatedProjectsModelBuilder implements ModelBuilderService {\n  private static final long serialVersionUID = 1L;\n\n  @Override\n  public boolean canBuild(String modelName) {\n    return IsolatedProjectsModel.class.getName().equals(modelName);\n  }\n\n  @Override\n  public Object buildAll(String modelName, Project project) {\n    return new DefaultIsolatedProjectsModel(isIsolatedProjectsActive(project));\n  }\n\n  private static boolean isIsolatedProjectsActive(Project project) {\n    try {\n      BuildFeatures buildFeatures = project.getObjects()\n        .newInstance(BuildFeaturesHolder.class)\n        .getBuildFeatures();\n      return buildFeatures.getIsolatedProjects().getActive().getOrElse(false);\n    } catch (Throwable e) {\n      // BuildFeatures only exists since Gradle 8.5. Older Gradle versions predate stable\n      // isolated projects support, so report it as off.\n      return false;\n    }\n  }\n\n  /** Gradle instantiates this via {@link org.gradle.api.model.ObjectFactory} and injects the service. */\n  public abstract static class BuildFeaturesHolder {\n    @Inject\n    public abstract BuildFeatures getBuildFeatures();\n  }\n}\n"
+    },
+    {
+      "path": "gradle-tooling-extension/src/main/java/xyz/block/idea/telemetry/gradle/tooling/IsolatedProjectsModel.java",
+      "sha": null,
+      "content_sha256": "606d2f32987df463315b065e246b9f40cd2cda444559e48e1336abc8f8e0a46f",
+      "score": 90,
+      "content": "package xyz.block.idea.telemetry.gradle.tooling;\n\nimport java.io.Serializable;\n\n/**\n * Build-level tooling model reporting whether Gradle's isolated projects feature was active for\n * the build that was synced. Built in the Gradle daemon by {@link IsolatedProjectsModelBuilder}.\n */\npublic interface IsolatedProjectsModel extends Serializable {\n  boolean isEnabled();\n}\n"
+    },
+    {
+      "path": "gradle-tooling-extension/src/main/resources/META-INF/services/org.jetbrains.plugins.gradle.tooling.ModelBuilderService",
+      "sha": null,
+      "content_sha256": "45aa6e53d0e4fdbce0f8917a1b9b6c7688b1befaee82aeb0ab442c6238cb6c24",
+      "score": 63,
+      "content": "xyz.block.idea.telemetry.gradle.tooling.IsolatedProjectsModelBuilder\n"
+    },
+    {
+      "path": ".run/Run Tests.run.xml",
+      "sha": null,
+      "content_sha256": "51b23179d6cd295c1c5ff9027a2cbf0558a3bb4cd1a68f4c3eb8ef6906104253",
+      "score": 58,
+      "content": "<component name=\"ProjectRunConfigurationManager\">\n  <configuration default=\"false\" name=\"Run Tests\" type=\"GradleRunConfiguration\" factoryName=\"Gradle\">\n    <log_file alias=\"idea.log\" path=\"$PROJECT_DIR$/build/idea-sandbox/system/log/idea.log\" />\n    <ExternalSystemSettings>\n      <option name=\"executionName\" />\n      <option name=\"externalProjectPath\" value=\"$PROJECT_DIR$\" />\n      <option name=\"externalSystemIdString\" value=\"GRADLE\" />\n      <option name=\"scriptParameters\" value=\"\" />\n      <option name=\"taskDescriptions\">\n        <list />\n      </option>\n      <option name=\"taskNames\">\n        <list>\n          <option value=\"check\" />\n        </list>\n      </option>\n      <option name=\"vmOptions\" value=\"\" />\n    </ExternalSystemSettings>\n    <ExternalSystemDebugServerProcess>true</ExternalSystemDebugServerProcess>\n    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>\n    <DebugAllEnabled>false</DebugAllEnabled>\n    <RunAsTest>true</RunAsTest>\n    <method v=\"2\" />\n  </configuration>\n</component>\n"
+    },
+    {
+      "path": "kotlin-eventstream2/client/src/test/kotlin/com/squareup/eventstream/EventstreamTest.kt",
+      "sha": null,
+      "content_sha256": "86a4744c9918447e4cd86a6e08ad5181cdd764596ab636105acc87eedda68b1c",
+      "score": 44,
+      "content": "package com.squareup.eventstream\n\nimport com.google.common.truth.Truth.assertThat\nimport com.squareup.protos.sawmill.LogEventStreamV2Request\nimport com.squareup.protos.sawmill.LogEventStreamV2Response\nimport org.junit.Test\nimport retrofit2.Call\nimport retrofit2.mock.Calls\nimport java.lang.reflect.Proxy\nimport kotlin.test.assertFailsWith\n\nclass EventstreamTest {\n  @Test fun `fails for malformed request`() {\n    val eventstream = eventstream(LogEventStreamV2Response(invalid_count = 1))\n\n    assertFailsWith<IllegalStateException> {\n      eventstream.sendEvents(oneEvent(), logger())\n    }\n  }\n\n  @Test fun `retries on failure`() {\n    val eventstream =\n      eventstream(\n        LogEventStreamV2Response(failure_count = 1),\n        LogEventStreamV2Response(success_count = 1)\n      )\n\n    val event = EventstreamEvent(\"\", \"\", \"\")\n    assertThat(eventstream.sendEvents(listOf(event), logger())).isTrue()\n  }\n\n  @Test fun `returns false for repeated failures`() {\n    val eventstream =\n      eventstream(\n        LogEventStreamV2Response(failure_count = 1),\n        LogEventStreamV2Response(failure_count = 1)\n      )\n\n    assertThat(eventstream.sendEvents(oneEvent(), logger())).isFalse()\n  }\n\n  @Test fun `does not retry when specified`() {\n    val eventstream =\n      eventstream(\n        LogEventStreamV2Response(failure_count = 1)\n      )\n\n    assertThat(eventstream.sendEvents(oneEvent(), logger(), retryCount = 1)).isFalse()\n  }\n\n  @Test fun `fails if the success count doesn't match the number of events`() {\n    val eventstream =\n      eventstream(\n        LogEventStreamV2Response(success_count = 2)\n      )\n\n    assertFailsWith<IllegalStateException> {\n      // Only one event passed in, but success count is 2.\n      eventstream.sendEvents(oneEvent(), logger())\n    }\n  }\n\n  @Test fun `multiple events are sent in one request`() {\n    val eventstream =\n      eventstream(\n        LogEventStreamV2Response(success_count = 3)\n      )\n\n    val events = List(3) { EventstreamEvent(\"$it\", \"$it\", \"$it\") }\n    eventstream.sendEvents(events, logger())\n  }\n\n  private fun eventstream(vararg responses: LogEventStreamV2Response): Eventstream =\n    Eventstream(\n      eventstreamService =\n        object : EventstreamService {\n          private var callCount = 0\n\n          override fun logEvents(request: LogEventStreamV2Request): Call<LogEventStreamV2Response> {\n            return Calls.response(responses[callCount++])\n          }\n        }\n    )\n\n  private fun logger(): Logger {\n    return Proxy.newProxyInstance(\n      this::class.java.classLoader,\n      arrayOf(Logger::class.java)\n    ) { _, _, _ -> } as Logger\n  }\n\n  private fun oneEvent() = listOf(EventstreamEvent(\"\", \"\", \"\"))\n}\n"
+    },
+    {
+      "path": "kotlin-eventstream2/client/src/test/kotlin/com/squareup/eventstream/EventstreamEventTest.kt",
+      "sha": null,
+      "content_sha256": "5cd121729e963a9e51f213dcb668b8f5d01dfbc95c61914f903a9e58aa562c08",
+      "score": 44,
+      "content": "package com.squareup.eventstream\n\nimport com.google.common.truth.Truth.assertThat\nimport com.squareup.http.defaultMoshi\nimport com.squareup.moshi.adapter\nimport org.junit.Test\nimport java.util.UUID\n\n@ExperimentalStdlibApi\nclass EventstreamEventTest {\n  @Test fun `serialization and deserialization works`() {\n    val event =\n      EventstreamEvent(\n        catalogName = \"abc\",\n        appName = \"def\",\n        event = \"ghi\",\n        recordedAtMs = 1L,\n        uuid = UUID.fromString(\"5a18d8ae-b1df-11eb-8529-0242ac130003\")\n      )\n\n    val adapter = defaultMoshi.adapter<EventstreamEvent>()\n\n    val json = adapter.toJson(event)\n    //language=JSON\n    assertThat(json).isEqualTo(\n      \"\"\"\n        {\n          \"catalogName\":\"abc\",\n          \"appName\":\"def\",\n          \"event\":\"ghi\",\n          \"recordedAtMs\":1,\n          \"uuid\":\"5a18d8ae-b1df-11eb-8529-0242ac130003\"\n        }\n      \"\"\".filterNot {\n        it.isWhitespace()\n      }\n    )\n\n    assertThat(adapter.fromJson(json)).isEqualTo(event)\n  }\n}\n"
+    },
+    {
+      "path": "kotlin-eventstream2/protos/src/main/kotlin/com/squareup/protos/common/validation/NotEmptyOption.kt",
+      "sha": null,
+      "content_sha256": "fa16aabcce731e7fc86198e158e654c29db38f4ff1db8abbb4346cef5dee7bb9",
+      "score": 38,
+      "content": "// Code generated by Wire protocol buffer compiler, do not edit.\n// Source: redacted.\n@file:Suppress(\n  \"DEPRECATION\",\n  \"RUNTIME_ANNOTATION_NOT_SUPPORTED\",\n)\n\npackage com.squareup.protos.common.validation\n\nimport kotlin.Boolean\nimport kotlin.Suppress\nimport kotlin.`annotation`.AnnotationRetention\nimport kotlin.`annotation`.AnnotationTarget\nimport kotlin.`annotation`.Retention\nimport kotlin.`annotation`.Target\n\n/**\n * Indicates that the field must be present and not empty.  Applies to strings and byte strings\n */\n@Retention(AnnotationRetention.RUNTIME)\n@Target(\n  AnnotationTarget.PROPERTY,\n  AnnotationTarget.FIELD,\n)\npublic annotation class NotEmptyOption(\n  public val `value`: Boolean,\n)\n"
+    },
+    {
+      "path": "qodana.yml",
+      "sha": null,
+      "content_sha256": "5971690bff053ff7ebf2e0060fe4fd3eba91e883490ddd88c370f591bbf45768",
+      "score": 35,
+      "content": "# Qodana configuration:\n# https://www.jetbrains.com/help/qodana/qodana-yaml.html\n\nversion: 1.0\nlinter: jetbrains/qodana-jvm-community:2024.2\nprojectJDK: \"17\"\nprofile:\n  name: qodana.recommended\nexclude:\n  - name: All\n    paths:\n      - .qodana\n"
+    },
+    {
+      "path": "gradle/libs.versions.toml",
+      "sha": null,
+      "content_sha256": "e17b0788dbb0687758d8473d18a8b259d3e458b3cf7e94d51d5f588d7781a7d3",
+      "score": 33,
+      "content": "[versions]\ndependencyAnalysis = \"3.0.1\"\ndevelocity = \"4.1.1\"\nintelliJPlatform = \"2.18.1\"\njava = \"11\"\njunit = \"4.13.2\"\nkotlin = \"2.2.10\"\nksp = \"2.2.10-2.0.2\"\nmavenPublish = \"0.34.0\"\nmoshi = \"1.15.2\"\nmoshix = \"0.31.0\"\nokhttp = \"5.1.0\"\nokio = \"3.16.0\"\nqodana = \"2024.2.3\"\nretrofit = \"3.0.0\"\ntruth = \"1.4.4\"\nwire = \"5.3.11\"\n\n[libraries]\ndependencyAnalysisPlugin = { module = \"com.autonomousapps:dependency-analysis-gradle-plugin\", version.ref = \"dependencyAnalysis\" }\ndevelocityGradlePlugin = { module = \"com.gradle:develocity-gradle-plugin\", version.ref = \"develocity\" }\njavaxInject = { module = \"javax.inject:javax.inject\", version = \"1\" }\njunit = { group = \"junit\", name = \"junit\", version.ref = \"junit\" }\nkotlinGradleBom = { module = \"org.jetbrains.kotlin:kotlin-gradle-plugins-bom\", version.ref = \"kotlin\" }\nkotlinGradlePlugin = { module = \"org.jetbrains.kotlin:kotlin-gradle-plugin\", version.ref = \"kotlin\" }\nkotlinStdLib = { module = \"org.jetbrains.kotlin:kotlin-stdlib\", version.ref = \"kotlin\" }\nkotlinTest = { module = \"org.jetbrains.kotlin:kotlin-test\", version.ref = \"kotlin\" }\nmavenPublishPlugin = { module = \"com.vanniktech:gradle-maven-publish-plugin\", version.ref = \"mavenPublish\" }\nmoshi = { module = \"com.squareup.moshi:moshi\", version.ref = \"moshi\" }\nmoshiKotlinCodegen = { module = \"com.squareup.moshi:moshi-kotlin-codegen\", version.ref = \"moshi\" }\nokhttp = { module = \"com.squareup.okhttp3:okhttp\", version.ref = \"okhttp\"}\nokio = { module = \"com.squareup.okio:okio\", version.ref = \"okio\" }\nretrofit = { module = \"com.squareup.retrofit2:retrofit\", version.ref = \"retrofit\" }\nretrofitConvertireWire = { module = \"com.squareup.retrofit2:converter-wire\", version.ref = \"retrofit\"}\nretrofitMock = { module = \"com.squareup.retrofit2:retrofit-mock\", version.ref = \"retrofit\" }\ntruth = { module = \"com.google.truth:truth\", version.ref = \"truth\" }\nwireRuntime = { module = \"com.squareup.wire:wire-runtime\", version.ref = \"wire\" }\n\n[plugins]\ndependencyAnalysis = { id = \"com.autonomousapps.dependency-analysis\", version.ref = \"dependencyAnalysis\" }\nintelliJPlatform = { id = \"org.jetbrains.intellij.platform\", version.ref = \"intelliJPlatform\" }\nkotlin = { id = \"org.jetbrains.kotlin.jvm\", version.ref = \"kotlin\" }\nksp = { id = \"com.google.devtools.ksp\", version.ref = \"ksp\" }\nmavenPublish = { id = \"com.vanniktech.maven.publish\", version.ref = \"mavenPublish\" }\nmoshix = { id = \"dev.zacsweers.moshix\", version.ref = \"moshix\" }\nqodana = { id = \"org.jetbrains.qodana\", version.ref = \"qodana\" }\nwire = { id = \"com.squareup.wire\", version.ref = \"wire\" }\n"
+    },
+    {
+      "path": "scripts/upgrade-major-versions.sh",
+      "sha": null,
+      "content_sha256": "1c60a9c18fd6c43f4a122f94fc1537afa7fcc83547fcc9334778787c6a65b928",
+      "score": 33,
+      "content": "#!/bin/bash\n\n# This script upgrades the versions of the IDEs in the build file, if the latest\n# major version is larger than the one in gradle.properties\n\n# Returns the latest released version for the given JetBrains product code.\nlatestRelease() {\n  typeCode=$1\n  releaseType=$2\n  url=\"https://data.services.jetbrains.com/products?fields=code,releases.build,releases.type&code=${typeCode}\"\n  curl -s \"${url}\" | jq \"[.[0]|.releases|.[]|select(.type==\\\"${releaseType}\\\")|.build][0]\" | tr -d '\"'\n}\n\n# Returns the latest IDE version used to build the plugin for the given IDE\ncurrentVersion() {\n  typeCode=$1\n  releaseType=$2\n  grep \"${typeCode}.${releaseType}.version\" gradle.properties | sed \"s/^.*=\\(.*\\)/\\1/\"\n}\n\n# Returns the major version for the given full version string\nmajorVersion() {\n  version=$1\n  echo \"${version}\" | sed \"s/^\\([^.]*\\).*/\\1/\"\n}\n\n# Sets the version for the given product type in the build file\nsetVersion() {\n  typeCode=$1\n  version=$2\n  releaseType=$3\n  sed -i.bak \"s/^${typeCode}\\.${releaseType}\\.version=.*$/${typeCode}.${releaseType}.version=${version}/g\" gradle.properties\n}\n\n# Updates the version in gradle.properties if the major version of the latest release differs\nupdateIfNeeded() {\n  typeCode=\"IIU\"\n  releaseType=\"release\"\n\n  latest=$(latestRelease \"${typeCode}\" \"${releaseType}\")\n  current=$(currentVersion \"${typeCode}\" \"${releaseType}\")\n  latestMajor=$(majorVersion \"${latest}\")\n  currentMajor=$(majorVersion \"${current}\")\n\n  if [ \"$latestMajor\" != \"$currentMajor\" ]; then\n    echo \"Upgrading to ${latest}\"\n    setVersion \"$typeCode\" \"$latest\" \"$releaseType\"\n  else\n    echo \"No upgrade needed for ${typeCode} ${releaseType}\"\n  fi\n}\n\nupdateIfNeeded\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-11-29T14:25:09.854019+00:00"
+}

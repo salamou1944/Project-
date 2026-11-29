@@ -1,0 +1,204 @@
+{
+  "canonical_source": "github:temporalio/samples-ruby",
+  "repo": "temporalio/samples-ruby",
+  "revision_sha": "d230a0b9441ac2c6dc023bb13f2f86346f360bad",
+  "default_branch": "main",
+  "pushed_at": "2026-11-25T16:36:59Z",
+  "repo_updated_at": "2026-11-28T14:52:00Z",
+  "license": "MIT",
+  "topics": [
+    "durable-execution"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "worker_specific_task_queues/README.md",
+      "sha": null,
+      "content_sha256": "b3b62f65a835c70a7428f08e2df62eea171e9afb36191601d2ee15022f1c66f2",
+      "score": 230,
+      "content": "# Worker-Specific Task Queues\n\nUse a unique Task Queue for each Worker in order to have certain Activities run on a specific Worker.\n\nThis is useful in scenarios where multiple Activities need to run in the same process or on the same host, for example to share memory or disk. This sample has a file processing Workflow, where one Activity downloads the file to disk and other Activities process it and clean it up.\n\nThis strategy is:\n\n- Each Worker process runs two workers:\n  - One worker listens on the shared `worker-specific-task-queues-sample` Task Queue.\n  - Another worker listens on a uniquely generated Task Queue.\n- Create a `GetUniqueTaskQueue` Activity that returns one of the uniquely generated Task Queues (that only one Worker is listening on—i.e. the **Worker-specific Task Queue**). It doesn't matter where this Activity is run, so it can be executed on the shared Task Queue. In this sample, the unique Task Queue is simply a UUID, but you can inject smart logic here to uniquely identify the Worker.\n- The Workflow and the first Activity are run on the shared `worker-specific-task-queues-sample` Task Queue. The rest of the Activities that do the file processing are run on the Worker-specific Task Queue.\n\nActivities have been artificially slowed with `sleep(3)` to simulate slow activities.\n\n### Running this sample\n\n1. Make sure Temporal Server is running locally (see [temporalio/docker-compose](https://github.com/temporalio/docker-compose))\n2. Run the following to start the worker:\n```\nbundle exec ruby worker.rb\n```\n\n3. In another terminal, run the workflow:\n```\nbundle exec ruby run_workflow.rb\n```\n\nYou should see output in the worker terminal showing the file being downloaded, processed, and cleaned up. "
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha": null,
+      "content_sha256": "0a3e0815a4a40b66751f6d0e327c1473dd981b5b1f8dac494ac1feff4392486c",
+      "score": 198,
+      "content": "name: Continuous Integration\non:\n  pull_request:\n  push:\n    branches:\n      - main\n      - \"releases/*\"\n\npermissions:\n  contents: read\n\njobs:\n  build-lint-test:\n    strategy:\n      fail-fast: false\n      matrix:\n        os: [ubuntu-latest, macos-latest]\n        # Earliest and latest supported\n        rubyVersion: [\"3.3\", \"4.0\"]\n    runs-on: ${{ matrix.os }}\n    timeout-minutes: 30\n    steps:\n      - name: Checkout repository\n        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0\n\n      - name: Setup Ruby\n        uses: ruby/setup-ruby@ba696adf55506673e48342a66e30f1f53cadeae0 # v1\n        with:\n          ruby-version: ${{ matrix.rubyVersion }}\n\n      - name: Install bundle\n        run: |\n          bundle config set path /tmp/bundle-dir\n          bundle install\n\n      - name: Lint and test\n        run: bundle exec rake TESTOPTS=\"--verbose\"\n\n      - name: Type check Sorbet sample\n        working-directory: sorbet_generic\n        run: |\n          bundle install\n          bundle exec srb tc\n\n      - name: Lint and test Rails app\n        working-directory: rails_app\n        env:\n          NO_EAGER_TEMPORAL_CLIENT: 1\n        run: |\n          bundle install\n          bin/rails db:migrate\n          bin/rails db:seed\n          bundle exec rake\n"
+    },
+    {
+      "path": "worker_specific_task_queues/file_processing_workflow.rb",
+      "sha": null,
+      "content_sha256": "3aaa61a27eb45d157b430a401f913afe21edc2ca28ec336dd9c8a933e5f8f75d",
+      "score": 165,
+      "content": "# frozen_string_literal: true\n\nrequire_relative 'normal_activities'\nrequire_relative 'worker_specific_activities'\nrequire 'temporalio/workflow'\n\nmodule WorkerSpecificTaskQueues\n  class FileProcessingWorkflow < Temporalio::Workflow::Definition\n    def execute(max_attempts)\n      attempt = 0\n\n      loop do\n        attempt += 1\n        begin\n          process_file\n          return\n        rescue StandardError => e\n          # If it's at max attempts, re-raise to fail the workflow\n          if attempt >= max_attempts\n            Temporalio::Workflow.logger.error(\n              \"File processing failed and reached #{attempt} attempts, failing workflow: #{e.message}\"\n            )\n            raise\n          end\n          # Otherwise, just warn and continue\n          Temporalio::Workflow.logger.warn(\n            \"File processing failed on attempt #{attempt}, trying again: #{e.message}\"\n          )\n        end\n      end\n    end\n\n    private\n\n    def process_file\n      # Get a unique task queue from any worker\n      unique_worker_task_queue = Temporalio::Workflow.execute_activity(\n        NormalActivities::GetUniqueTaskQueueActivity,\n        start_to_close_timeout: 60\n      )\n\n      # Download the file on the specific worker\n      download_path = Temporalio::Workflow.execute_activity(\n        WorkerSpecificActivities::DownloadFileActivity,\n        'https://temporal.io',\n        task_queue: unique_worker_task_queue,\n        schedule_to_close_timeout: 300,\n        heartbeat_timeout: 60\n      )\n\n      # Process the file on the same worker\n      Temporalio::Workflow.execute_activity(\n        WorkerSpecificActivities::WorkOnFileActivity,\n        download_path,\n        task_queue: unique_worker_task_queue,\n        schedule_to_close_timeout: 300,\n        heartbeat_timeout: 60\n      )\n\n      # Clean up the file on the same worker\n      Temporalio::Workflow.execute_activity(\n        WorkerSpecificActivities::CleanupFileActivity,\n        download_path,\n        task_queue: unique_worker_task_queue,\n        schedule_to_close_timeout: 300,\n        heartbeat_timeout: 60\n      )\n    end\n  end\nend\n"
+    },
+    {
+      "path": "worker_specific_task_queues/normal_activities.rb",
+      "sha": null,
+      "content_sha256": "376a192e93e9ef34a4dffcab467c263ab2386be4219368954e68608484968f7b",
+      "score": 165,
+      "content": "# frozen_string_literal: true\n\nrequire 'temporalio/activity'\n\nmodule WorkerSpecificTaskQueues\n  module NormalActivities\n    class GetUniqueTaskQueueActivity < Temporalio::Activity::Definition\n      def initialize(unique_task_queue)\n        @unique_task_queue = unique_task_queue\n      end\n\n      def execute\n        # Return the known worker-specific task queue\n        # that was provided during initialization\n        @unique_task_queue\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "worker_specific_task_queues/worker_specific_activities.rb",
+      "sha": null,
+      "content_sha256": "519728bd2fecfe6d13fcdb04b3d4350d9fa9cd93ce155a91b6bd1eec6eb61a0b",
+      "score": 165,
+      "content": "# frozen_string_literal: true\n\nrequire 'digest'\nrequire 'logger'\nrequire 'net/http'\nrequire 'tempfile'\nrequire 'temporalio/activity'\nrequire 'uri'\n\nmodule WorkerSpecificTaskQueues\n  module WorkerSpecificActivities\n    class DownloadFileActivity < Temporalio::Activity::Definition\n      def execute(url)\n        # Simulate slow activity\n        sleep(3)\n\n        file = Tempfile.create\n\n        Temporalio::Activity::Context.current.logger.info(\"Downloading #{url} to #{file.path}\")\n        file.write(Net::HTTP.get(URI(url)))\n        file.close\n\n        file.path\n      end\n    end\n\n    class WorkOnFileActivity < Temporalio::Activity::Definition\n      def execute(file_path)\n        # Simulate slow activity\n        sleep(3)\n\n        # Calculate checksum to simulate work\n        checksum = Digest::SHA256.file(file_path).hexdigest\n        Temporalio::Activity::Context.current.logger.info(\"Did some work on #{file_path}, checksum: #{checksum}\")\n\n        nil\n      end\n    end\n\n    class CleanupFileActivity < Temporalio::Activity::Definition\n      def execute(file_path)\n        # Simulate slow activity\n        sleep(3)\n\n        Temporalio::Activity::Context.current.logger.info(\"Removing #{file_path}\")\n        File.unlink(file_path)\n\n        nil\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "worker_specific_task_queues/run_workflow.rb",
+      "sha": null,
+      "content_sha256": "68f3a4654592e5eeb3532b0d8c27659e4c609763ef6562af2cd163780a4ffc1d",
+      "score": 165,
+      "content": "# frozen_string_literal: true\n\nrequire_relative 'file_processing_workflow'\nrequire 'logger'\nrequire 'temporalio/client'\nrequire 'temporalio/env_config'\n\n# Load config and apply defaults\nargs, kwargs = Temporalio::EnvConfig::ClientConfig.load_client_connect_options\nargs[0] ||= 'localhost:7233' # Default address\nargs[1] ||= 'default' # Default namespace\n\n# Create client with logger\nclient = Temporalio::Client.connect(*args, **kwargs, logger: Logger.new($stdout, level: Logger::INFO))\n\n# Run workflow\nclient.execute_workflow(\n  WorkerSpecificTaskQueues::FileProcessingWorkflow,\n  3, # max_attempts\n  id: 'file-processing-workflow',\n  task_queue: 'worker-specific-task-queues-sample'\n)\n\nputs 'Workflow completed successfully'\n"
+    },
+    {
+      "path": "worker_specific_task_queues/worker.rb",
+      "sha": null,
+      "content_sha256": "6a67caa8e4f3d334285d307fc1a4799a1b99577d000799a7c23c91229ad50b61",
+      "score": 165,
+      "content": "# frozen_string_literal: true\n\nrequire_relative 'file_processing_workflow'\nrequire_relative 'normal_activities'\nrequire_relative 'worker_specific_activities'\nrequire 'logger'\nrequire 'securerandom'\nrequire 'temporalio/client'\nrequire 'temporalio/env_config'\nrequire 'temporalio/worker'\n\n# Load config and apply defaults\nargs, kwargs = Temporalio::EnvConfig::ClientConfig.load_client_connect_options\nargs[0] ||= 'localhost:7233' # Default address\nargs[1] ||= 'default' # Default namespace\n\n# Create client with logger\nclient = Temporalio::Client.connect(*args, **kwargs, logger: Logger.new($stdout, level: Logger::INFO))\n\n# Create a unique task queue for this worker\nunique_task_queue = SecureRandom.uuid\n\n# Create worker for shared task queue\nshared_worker = Temporalio::Worker.new(\n  client: client,\n  task_queue: 'worker-specific-task-queues-sample',\n  workflows: [WorkerSpecificTaskQueues::FileProcessingWorkflow],\n  activities: [\n    # Pass the unique task queue to the activity so it can return it when called\n    WorkerSpecificTaskQueues::NormalActivities::GetUniqueTaskQueueActivity.new(unique_task_queue)\n  ]\n)\n\n# Create worker for unique task queue\nunique_worker = Temporalio::Worker.new(\n  client: client,\n  task_queue: unique_task_queue,\n  activities: [\n    WorkerSpecificTaskQueues::WorkerSpecificActivities::DownloadFileActivity.new,\n    WorkerSpecificTaskQueues::WorkerSpecificActivities::WorkOnFileActivity.new,\n    WorkerSpecificTaskQueues::WorkerSpecificActivities::CleanupFileActivity.new\n  ]\n)\n\nputs \"Running worker with unique task queue: #{unique_task_queue}\"\n\n# Run both workers using run_all for concurrent execution\n# The workers need to be passed as separate arguments, not as an array\nTemporalio::Worker.run_all(shared_worker, unique_worker, shutdown_signals: ['SIGINT'])\n"
+    },
+    {
+      "path": "rails_app/lib/workflows/active_model_json_support.rb",
+      "sha": null,
+      "content_sha256": "73b66d9899661b4bd66afd1aac3aa529e55f2cacc0c81ae95b5d94e83cbf6c97",
+      "score": 164,
+      "content": "require \"json\"\n\nmodule Workflows\n  # Ruby JSON module support for Active Model classes.\n  module ActiveModelJSONSupport\n    extend ActiveSupport::Concern\n    include ActiveModel::Serializers::JSON\n\n    included do\n      def as_json(*)\n        super.merge(::JSON.create_id => self.class.name)\n      end\n\n      def to_json(*args)\n        as_json.to_json(*args)\n      end\n\n      def self.json_create(object)\n        object = object.dup\n        object.delete(::JSON.create_id)\n        new(**object.symbolize_keys)\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "test/worker_specific_task_queues/file_processing_workflow_test.rb",
+      "sha": null,
+      "content_sha256": "0f2882d4f815a47444fb587b2c40e49c11e9f6cb9239b2828c3984e235e8768d",
+      "score": 163,
+      "content": "# frozen_string_literal: true\n\nrequire 'test'\nrequire 'worker_specific_task_queues/file_processing_workflow'\nrequire 'worker_specific_task_queues/normal_activities'\nrequire 'securerandom'\nrequire 'temporalio/testing'\nrequire 'temporalio/worker'\n\nmodule WorkerSpecificTaskQueues\n  class FileProcessingWorkflowTest < Test\n    class DownloadFileActivity < Temporalio::Activity::Definition\n      def execute(url)\n        url\n      end\n    end\n\n    class WorkOnFileActivity < Temporalio::Activity::Definition\n      @failed = false\n\n      class << self\n        attr_accessor :failed\n      end\n\n      def execute(_file_path)\n        # This should fail the first time it's called\n        unless self.class.failed\n          self.class.failed = true\n          raise 'Fake failure'\n        end\n\n        nil\n      end\n    end\n\n    class CleanupFileActivity < Temporalio::Activity::Definition\n      def execute(_file_path)\n        nil\n      end\n    end\n\n    def test_workflow\n      # Run test server until completion of the block\n      Temporalio::Testing::WorkflowEnvironment.start_local do |env|\n        unique_task_queue = \"tq-#{SecureRandom.uuid}\"\n        unique_worker = Temporalio::Worker.new(\n          client: env.client,\n          task_queue: unique_task_queue,\n          activities: [DownloadFileActivity, WorkOnFileActivity, CleanupFileActivity]\n        )\n\n        # Run worker until completion of the block\n        worker = Temporalio::Worker.new(\n          client: env.client,\n          task_queue: \"tq-#{SecureRandom.uuid}\",\n          activities: [WorkerSpecificTaskQueues::NormalActivities::GetUniqueTaskQueueActivity.new(unique_task_queue)],\n          workflows: [WorkerSpecificTaskQueues::FileProcessingWorkflow]\n        )\n        unique_worker.run do\n          worker.run do\n            # Run workflow\n            env.client.execute_workflow(WorkerSpecificTaskQueues::FileProcessingWorkflow, 2,\n                                        id: \"wf-#{SecureRandom.uuid}\", task_queue: worker.task_queue)\n          end\n        end\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "rails_app/test/controllers/api/shopping_carts_controller_test.rb",
+      "sha": null,
+      "content_sha256": "386f3ce59fb2a901d60d74f8ee87b6eff08f039fce7c51b2da5f98577324fecb",
+      "score": 162,
+      "content": "require \"test_helper\"\n\nmodule API\n  class ShoppingCartsControllerTest < ActionDispatch::IntegrationTest\n    test \"missing cart 404's\" do\n      get \"/api/shopping_carts/invalid-id\"\n      assert_response :not_found\n      assert_match \"application/json\", response.content_type\n      assert_equal \"Cart not found\", JSON.parse(response.body)[\"error\"]\n    end\n\n    test \"shopping cart full process\" do\n      with_worker_running do |worker|\n        user_id = \"user-#{SecureRandom.uuid}\"\n        scooter = Product.find_by!(name: \"Scooter\")\n        tv = Product.find_by!(name: \"TV\")\n\n        # Add 2 scooters\n        post \"/api/shopping_carts/#{user_id}/entries\",\n          params: { sku: scooter.sku, quantity: 2 },\n          as: :json\n        assert_response :success\n\n        # Add 1 TV\n        post \"/api/shopping_carts/#{user_id}/entries\",\n          params: { sku: tv.sku, quantity: 1 },\n          as: :json\n        assert_response :success\n        tv_response = JSON.parse(response.body)\n\n        # Check total\n        get \"/api/shopping_carts/#{user_id}/current_total\"\n        assert_response :success\n        assert_equal (scooter.price * 2) + tv.price, JSON.parse(response.body)\n\n        # Remove just the TV and check total again\n        delete \"/api/shopping_carts/#{user_id}/entries/#{tv_response[\"id\"]}\"\n        assert_response :success\n        get \"/api/shopping_carts/#{user_id}/current_total\"\n        assert_response :success\n        assert_equal scooter.price * 2, JSON.parse(response.body)\n\n        # Checkout\n        post \"/api/shopping_carts/#{user_id}/checkout\",\n          params: { payment_id: \"fake-payment-id\" },\n          as: :json\n        assert_response :success\n\n        # Use Temporal client to get workflow and confirm completed\n        assert_equal Temporalio::Api::Enums::V1::WorkflowExecutionStatus::WORKFLOW_EXECUTION_STATUS_COMPLETED,\n          TemporalClient.instance.workflow_handle(\"shopping-cart-#{user_id}\").describe.status\n\n        # Confirm cart 404's unless you tell it to include completed\n        get \"/api/shopping_carts/#{user_id}\"\n        assert_response :not_found\n        get \"/api/shopping_carts/#{user_id}?include_completed=1\"\n        assert_response :success\n        assert JSON.parse(response.body)[\"complete\"]\n      end\n    end\n\n    test \"shopping cart with unknown sku\" do\n      with_worker_running do |worker|\n        user_id = \"user-#{SecureRandom.uuid}\"\n\n        # Add unknown sku\n        post \"/api/shopping_carts/#{user_id}/entries\",\n          params: { sku: \"does-not-exist\", quantity: 2 },\n          as: :json\n        assert_response :bad_request\n        assert_equal \"Product not found\", JSON.parse(response.body)[\"error\"]\n      end\n    end\n\n    test \"shopping cart cancel\" do\n      with_worker_running do |worker|\n        user_id = \"user-#{SecureRandom.uuid}\"\n        scooter = Product.find_by!(name: \"Scooter\")\n\n        # Add a scooter\n        post \"/api/shopping_carts/#{user_id}/entries\",\n          params: { sku: scooter.sku, quantity: 1 },\n          as: :json\n        assert_response :success\n\n        # Cancel the workflow and wait for it to show not found\n        post \"/api/shopping_carts/#{user_id}/cancel\"\n        assert_response :accepted\n\n        # Try every 300ms to confirm cart gone\n        10.times do |i|\n          get \"/api/shopping_carts/#{user_id}\"\n          assert_response :not_found\n          break\n        rescue Minitest::Assertion\n          raise if i == 9\n          sleep(0.3)\n        end\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "open_telemetry/compose_greeting_activity.rb",
+      "sha": null,
+      "content_sha256": "2878b0d0a962efe58e11ef6b8cabc0ff3eefc5a4a4319da982826cf31131fcd3",
+      "score": 118,
+      "content": "# frozen_string_literal: true\n\nrequire 'temporalio/activity'\n\nmodule OpenTelemetry\n  class ComposeGreetingActivity < Temporalio::Activity::Definition\n    def initialize(tracer)\n      @tracer = tracer\n    end\n\n    def execute(name)\n      # Capture start time for histogram metric later\n      start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)\n\n      # Run activity in our own span. Most users will not need to create their own spans in activities, they will just\n      # rely on the default spans implicitly created. This is just a sample to show it can be done.\n      @tracer.in_span('my-activity-span', attributes: { 'my-group-attr' => 'simple-activities' }) do\n        # Sleep for a second, then return\n        sleep(1)\n        \"Hello, #{name}!\"\n      ensure\n        # Custom metrics can be created inside activities\n        Temporalio::Activity::Context.current.metric_meter\n                                     .create_metric(:histogram, 'my-activity-histogram', value_type: :duration)\n                                     .with_additional_attributes({ 'my-group-attr' => 'simple-activities' })\n                                     .record(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time)\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "open_telemetry/docker-compose.yaml",
+      "sha": null,
+      "content_sha256": "422eb49514f246acbfe815a0397ca2f31289de3af036c513ad9aac985b2ecf59",
+      "score": 118,
+      "content": "services:\n  grafana-dashboard:\n    image: grafana/otel-lgtm:latest\n    tty: true\n    ports:\n      - 3000:3000\n      - 4317:4317\n      - 4318:4318\n"
+    },
+    {
+      "path": "polling/infrequent/compose_greeting_activity.rb",
+      "sha": null,
+      "content_sha256": "c22e2e8bc718ce71e56e898938a41aec5257545e0f4ad8689b30db58aee92ed2",
+      "score": 116,
+      "content": "# frozen_string_literal: true\n\nrequire 'temporalio/activity'\nrequire_relative '../test_service'\n\nmodule Polling\n  module Infrequent\n    class ComposeGreetingActivity < Temporalio::Activity::Definition\n      def execute(input)\n        activity_info = Temporalio::Activity::Context.current.info\n        TestService.get_service_result(input, activity_info)\n      rescue TestService::TestServiceError => e\n        raise Temporalio::Error::ApplicationError.new(\n          e.message,\n          category: Temporalio::Error::ApplicationError::Category::BENIGN\n        )\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "polling/periodic_sequence/compose_greeting_activity.rb",
+      "sha": null,
+      "content_sha256": "104974868577e93519fef6280740fb62e763a71db47e54066a98de934bcd31b2",
+      "score": 116,
+      "content": "# frozen_string_literal: true\n\nrequire 'temporalio/activity'\nrequire_relative '../test_service'\n\nmodule Polling\n  module PeriodicSequence\n    class ComposeGreetingActivity < Temporalio::Activity::Definition\n      def execute(input)\n        activity_info = Temporalio::Activity::Context.current.info\n        TestService.get_service_result(input, activity_info)\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "polling/frequent/compose_greeting_activity.rb",
+      "sha": null,
+      "content_sha256": "a73fe090121b7332eed84a5ea98ac7fbb7aeff1ad52d276253d090790f5faa0a",
+      "score": 116,
+      "content": "# frozen_string_literal: true\n\nrequire 'temporalio/activity'\nrequire_relative '../test_service'\n\nmodule Polling\n  module Frequent\n    class ComposeGreetingActivity < Temporalio::Activity::Definition\n      def execute(input)\n        loop do\n          activity_info = Temporalio::Activity::Context.current.info\n          begin\n            return TestService.get_service_result(input, activity_info)\n          rescue TestService::TestServiceError\n            Temporalio::Activity::Context.current.logger.info('Test service was down')\n          end\n          Temporalio::Activity::Context.current.heartbeat\n          sleep 1\n        end\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "dsl/models.rb",
+      "sha": null,
+      "content_sha256": "9305fcfe2bbec25696ed9e22e8851b7c2598052054134d465aae37692a0b8640",
+      "score": 108,
+      "content": "# frozen_string_literal: true\n\nrequire 'json/add/struct'\nrequire 'yaml'\n\nmodule Dsl\n  module Models\n    Input = Struct.new(:root, :variables) do\n      def self.from_yaml(yaml_str)\n        from_h(YAML.load(yaml_str))\n      end\n\n      def self.from_h(hash)\n        new(\n          root: Statement.from_h(hash['root'] || raise('Missing root')),\n          variables: hash['variables'] || {}\n        )\n      end\n    end\n\n    module Statement\n      def self.from_h(hash)\n        raise 'Expected single activity, sequence, or parallel field' unless hash.one?\n\n        type, sub_hash = hash.first\n        case type\n        when 'activity' then Activity.from_h(sub_hash)\n        when 'sequence' then Sequence.from_h(sub_hash)\n        when 'parallel' then Parallel.from_h(sub_hash)\n        else raise 'Expected single activity, sequence, or parallel field'\n        end\n      end\n\n      Activity = Struct.new(:name, :arguments, :result) do\n        def self.from_h(hash)\n          new(name: hash['name'], arguments: hash['arguments'], result: hash['result'])\n        end\n      end\n\n      Sequence = Struct.new(:elements) do\n        def self.from_h(hash)\n          new(elements: hash['elements'].map { |e| Statement.from_h(e) })\n        end\n      end\n\n      Parallel = Struct.new(:branches) do\n        def self.from_h(hash)\n          new(branches: hash['branches'].map { |e| Statement.from_h(e) })\n        end\n      end\n    end\n  end\nend\n"
+    },
+    {
+      "path": "rails_app/app/models/order_product.rb",
+      "sha": null,
+      "content_sha256": "aef495e92ac7479b2cc285b2c300a97eb5549afebbdc7ee9cb7d0c17f8e09353",
+      "score": 104,
+      "content": "class OrderProduct < ApplicationRecord\n  belongs_to :order\n  belongs_to :product\nend\n"
+    },
+    {
+      "path": "sorbet_generic/sorbet/tapioca/require.rb",
+      "sha": null,
+      "content_sha256": "f543a09f3f6269e74f3feb70991bffc6026decf6cdd795c8e0a97a9c1ae00f72",
+      "score": 104,
+      "content": "# typed: true\n# frozen_string_literal: true\n\nrequire 'google/protobuf'\nrequire 'logger'\nrequire 'temporalio/activity'\nrequire 'temporalio/client'\nrequire 'temporalio/env_config'\nrequire 'temporalio/worker'\nrequire 'temporalio/workflow'\n"
+    },
+    {
+      "path": "rails_app/app/models/application_record.rb",
+      "sha": null,
+      "content_sha256": "12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1",
+      "score": 104,
+      "content": "class ApplicationRecord < ActiveRecord::Base\n  primary_abstract_class\nend\n"
+    },
+    {
+      "path": "rails_app/app/models/order.rb",
+      "sha": null,
+      "content_sha256": "60bef4aee31d0e1bddb8e9ab0b5081c4e597a5b5056cb362cd7b2cce5081cf5d",
+      "score": 104,
+      "content": "class Order < ApplicationRecord\n  has_many :order_products\n  has_many :products, through: :order_products\nend\n"
+    },
+    {
+      "path": "rails_app/app/models/product.rb",
+      "sha": null,
+      "content_sha256": "f6bf6ed517a01207e3a63a58d1ed4b2cd0588bf968b9aa7f06ee4f5dcf36d5b4",
+      "score": 104,
+      "content": "class Product < ApplicationRecord\n  has_many :order_products\n  has_many :orders, through: :order_products\nend\n"
+    },
+    {
+      "path": "sorbet_generic/sorbet/tapioca/config.yml",
+      "sha": null,
+      "content_sha256": "274804bc2f736dd23f4d53991a781f39346156c065e4cc7efcf5ad5227e12df9",
+      "score": 104,
+      "content": "gem:\n  # Add your `gem` command parameters here:\n  #\n  # exclude:\n  # - gem_name\n  # doc: true\n  # workers: 5\ndsl:\n  # Add your `dsl` command parameters here:\n  #\n  # exclude:\n  # - SomeGeneratorName\n  # workers: 5\n"
+    },
+    {
+      "path": "rails_app/lib/workflows/models.rb",
+      "sha": null,
+      "content_sha256": "14ce6eea6195c4fd2aa7298e3f72c007bc57df6b54d4f4a53c22be64d7881fac",
+      "score": 104,
+      "content": "\nrequire_relative \"active_model_json_support\"\n\nmodule Workflows\n  # Models accepted/returned from the shopping cart workflow.\n  module Models\n    class ShoppingCart\n      include ActiveModel::Model\n      include ActiveModel::Attributes\n      include ActiveModelJSONSupport\n\n      # @!attribute amount\n      #   @return [Array<ShoppingCartEntry>]\n      attribute :entries, default: -> { [] }\n      attribute :complete, :boolean, default: false\n    end\n\n    class ShoppingCartEntry\n      include ActiveModel::Model\n      include ActiveModel::Attributes\n      include ActiveModelJSONSupport\n\n      attribute :id, :integer\n      # @!attribute product\n      #   @return [DatabaseProduct]\n      attribute :product\n      attribute :quantity, :integer\n    end\n\n    class DatabaseProduct\n      include ActiveModel::Model\n      include ActiveModel::Attributes\n      include ActiveModelJSONSupport\n\n      attribute :id, :integer\n      attribute :sku, :string\n      attribute :name, :string\n      attribute :price, :decimal\n\n      def self.from_record(product)\n        new(product.attributes.slice(\"id\", \"sku\", \"name\", \"price\"))\n      end\n    end\n\n    class CompletedOrder\n      include ActiveModel::Model\n      include ActiveModel::Attributes\n      include ActiveModelJSONSupport\n\n      attribute :id, :string\n      # @!attribute cart\n      #   @return [ShoppingCart]\n      attribute :cart\n      attribute :payment_id, :string\n      attribute :payment_capture_id, :string\n    end\n  end\nend\n"
+    },
+    {
+      "path": "rails_app/app/controllers/api/shopping_carts_controller.rb",
+      "sha": null,
+      "content_sha256": "c4ba098abc3b7d752147a6223dcf8aa19d7ae9e90f3967d6e940b00cb4eaf848",
+      "score": 102,
+      "content": "require \"temporal_client\"\nrequire \"workflows/shopping_cart_workflow\"\n\nmodule API\n  # API controller for shopping carts.\n  class ShoppingCartsController < ApplicationController\n    # Describe the cart. Expects user_id param, and optional include_completed param.\n    def show\n      # We expect a user ID on the path\n      cart = TemporalClient.instance.workflow_handle(\"shopping-cart-#{params[:user_id]}\").query(\n        Workflows::ShoppingCartWorkflow.cart\n      )\n      # If cart completed, do not render unless include_completed is 1\n      if cart.complete && params[:include_completed] != \"1\"\n        render json: { error: \"Cart not found\" }, status: :not_found\n        return\n      end\n      render json: cart\n    end\n\n    # Cancel the cart. Canceled in background. Expects a user_id param.\n    def cancel\n      # Issue a cancel and only say it's \"accepted\"\n      TemporalClient.instance.workflow_handle(\"shopping-cart-#{params[:user_id]}\").cancel\n      head :accepted\n    end\n\n    # Checkout the cart. Expects user_id and payment_id params.\n    def checkout\n      # Perform checkout and return the completed order\n      render json: TemporalClient.instance.workflow_handle(\"shopping-cart-#{params[:user_id]}\").execute_update(\n        Workflows::ShoppingCartWorkflow.checkout,\n        params[:payment_id]\n      )\n    end\n\n    # Get the current cart total. Expects user_id param.\n    def current_total\n      # Just get the current total and return it\n      render json: TemporalClient.instance.workflow_handle(\"shopping-cart-#{params[:user_id]}\").query(\n        Workflows::ShoppingCartWorkflow.current_total\n      )\n    end\n  end\nend\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 1,
+  "sensitive_files_skipped": [
+    {
+      "path": "rails_app/config/credentials.yml.enc",
+      "sha": "58302d3b5c3bef8a6f8a50cec4cc33274bbcfcf2",
+      "size": 548,
+      "reason": "sensitive_path"
+    }
+  ],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-11-29T14:25:08.014400+00:00"
+}

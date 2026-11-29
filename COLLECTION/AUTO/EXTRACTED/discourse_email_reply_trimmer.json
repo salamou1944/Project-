@@ -1,0 +1,195 @@
+{
+  "canonical_source": "github:discourse/email_reply_trimmer",
+  "repo": "discourse/email_reply_trimmer",
+  "revision_sha": "cb4d3cd5d12c45e68a3dc5c3ca07ea5b2c8b0bb0",
+  "default_branch": "main",
+  "pushed_at": "2026-11-23T14:13:23Z",
+  "repo_updated_at": "2026-08-14T07:59:48Z",
+  "license": "MIT",
+  "topics": [
+    "rubygem"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha": null,
+      "content_sha256": "d9fdad8958a5a7185836656c22a1b6f637a9aa5e292e0e3691367789e1a0e3d3",
+      "score": 198,
+      "content": "name: Email Reply Trimmer Tests\n\non:\n  pull_request:\n  push:\n    branches:\n      - main\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n    name: Ruby ${{ matrix.ruby }}\n\n    strategy:\n      matrix:\n        ruby: ['3.2', '3.1', '3.0', '2.7', truffleruby-head]\n\n    steps:\n      - uses: actions/checkout@v3\n\n      - uses: ruby/setup-ruby@v1\n        with:\n          ruby-version: ${{ matrix.ruby }}\n          bundler-cache: true\n\n      - name: Tests\n        run: bundle exec rake\n\n      - name: Rubocop\n        run: bundle exec rubocop\n"
+    },
+    {
+      "path": "test/test_email_matcher.rb",
+      "sha": null,
+      "content_sha256": "2bc8cfd0f187dfff798fa5cceaf1434f5b347ad60f6657178fc93109597f7dde",
+      "score": 153,
+      "content": "# frozen_string_literal: true\nrequire \"minitest/autorun\"\nrequire \"email_reply_trimmer\"\nrequire \"timeout\"\n\nclass TestEmailReplyTrimmer < Minitest::Test\n  def test_does_not_hang_when_no_embedded_email_is_found\n    Timeout.timeout(5) do\n      EmbeddedEmailMatcher.match?(example(\"does_not_contain_embedded_email.txt\"))\n    end\n  end\n\n  def test_matches_localized_forwarded_email_separators\n    example(\"localized_forwarded_email_separators.txt\").each_line do |line|\n      assert(EmbeddedEmailMatcher.match?(line), \"Should match: #{line}\")\n    end\n  end\n\n  def example(filename)\n    File.read(\"test/matchers/#{filename}\").strip\n  end\nend\n"
+    },
+    {
+      "path": "test/test_email_reply_trimmer.rb",
+      "sha": null,
+      "content_sha256": "26d9eedb08ad4105efba8e37f1cf6038ba57daee70ae62c2050f31e882aee9d5",
+      "score": 153,
+      "content": "# frozen_string_literal: true\nrequire \"minitest/autorun\"\nrequire \"timeout\"\nrequire \"email_reply_trimmer\"\n\nclass TestEmailReplyTrimmer < Minitest::Test\n\n  EMAILS  = Dir[\"test/emails/*.txt\"].map  { |path| File.basename(path) }\n  TRIMMED = Dir[\"test/trimmed/*.txt\"].map { |path| File.basename(path) }\n  ELIDED  = Dir[\"test/elided/*.txt\"].map { |path| File.basename(path) }\n\n  def test_all_emails_have_a_matching_reply\n    assert_equal(EMAILS, TRIMMED, \"Files in /emails and /trimmed folders should match 1-to-1.\")\n  end\n\n  def test_all_emails_have_a_matching_elided\n    assert_equal(EMAILS, ELIDED, \"Files in /emails and /elided folders should match 1-to-1.\")\n  end\n\n  def test_normalize_line_endings_email_has_windows_line_endings\n    assert_match(/\\r\\n/, File.read(\"test/emails/normalize_line_endings.txt\"))\n  end\n\n  def test_is_reply_at_end?\n    Timeout::timeout(1) { assert_nil(EmailReplyTrimmer.send(:is_reply_at_end?, \"bq\" * 100)) }\n  end\n\n  EMAILS.each do |filename|\n    name = File.basename(filename, \".txt\")\n    define_method(\"test_#{name}\") do\n      assert_equal(trimmed(filename), trim(filename), \"[TRIMMED] EMAIL: #{filename}\")\n      assert_equal(elided(filename), elide(filename), \"[ELIDED] EMAIL: #{filename}\")\n    end\n  end\n\n  EMBEDDED_EMAILS = %w{\n    email_headers_1 email_headers_2 email_headers_3 email_headers_4\n    embedded_email_10 embedded_email_german_3 embedded_email_spanish_2\n    forwarded_message forwarded_gmail forwarded_apple\n  }\n\n  EMBEDDED_EMAILS.each do |name|\n    filename = \"#{name}.txt\"\n    define_method(\"test_embedded_extraction_for_#{name}\") do\n      e, b = extract_embedded_email(filename)\n      assert_equal(e, embedded(filename), \"[EMBEDDED] EMAIL: #{filename}\")\n      assert_equal(b, before(filename), \"[BEFORE] EMAIL: #{filename}\")\n    end\n  end\n\n  def trim(filename)\n    EmailReplyTrimmer.trim(email(filename))\n  end\n\n  def elide(filename)\n    EmailReplyTrimmer.trim(email(filename), true)[1]\n  end\n\n  def extract_embedded_email(filename)\n    EmailReplyTrimmer.extract_embedded_email(email(filename))\n  end\n\n  def email(filename)\n    File.read(\"test/emails/#{filename}\").strip\n  end\n\n  def trimmed(filename)\n    File.read(\"test/trimmed/#{filename}\").strip\n  end\n\n  def elided(filename)\n    File.read(\"test/elided/#{filename}\").strip\n  end\n\n  def embedded(filename)\n    File.read(\"test/embedded/#{filename}\").strip\n  end\n\n  def before(filename)\n    File.read(\"test/before/#{filename}\").strip\n  end\n\nend\n"
+    },
+    {
+      "path": "email_reply_trimmer.gemspec",
+      "sha": null,
+      "content_sha256": "d991389f9e12dffc0edb2ebb6a81093816678822bfcfd018d7a2829d2622226d",
+      "score": 120,
+      "content": "# frozen_string_literal: true\nrequire_relative \"lib/email_reply_trimmer\"\n\nGem::Specification.new do |s|\n  s.name = \"email_reply_trimmer\"\n  s.version = EmailReplyTrimmer::VERSION\n  s.date = Time.now.strftime('%Y-%m-%d')\n\n  s.summary = \"Library to trim replies from plain text email.\"\n  s.description = \"EmailReplyTrimmer is a small library to trim replies from plain text email.\"\n\n  s.authors = [\"Régis Hanol\"]\n  s.email = [\"rubygems@hanol.fr\"]\n\n  s.homepage = \"https://github.com/discourse/email_reply_trimmer\"\n  s.license = \"MIT\"\n\n  s.require_paths = [\"lib\"]\n  s.files = Dir[\"**/*\"].reject { |path| File.directory?(path) || path =~ /.*\\.gem$/ }\n  s.test_files = s.files.select { |path| path =~ /^test\\/.+_test\\.rb$/ }\n\n  s.add_development_dependency 'rake', '~> 13'\n  s.add_development_dependency 'minitest', '~> 5'\n  s.add_development_dependency 'rubocop'\n  s.add_development_dependency 'rubocop-discourse'\nend\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_russian_2.txt",
+      "sha": null,
+      "content_sha256": "c629a282f0a9012a9ff31002514bbd23083b60e9efa730fe91fa70909a1b75e4",
+      "score": 116,
+      "content": "Yes.\n"
+    },
+    {
+      "path": "test/before/email_headers_4.txt",
+      "sha": null,
+      "content_sha256": "f2ca1bb6c7e907d06dafe4687e579fce76b37e4e93b7605022da52e6ccc26fd2",
+      "score": 116,
+      "content": "test\n"
+    },
+    {
+      "path": "test/trimmed/email_headers_4.txt",
+      "sha": null,
+      "content_sha256": "f2ca1bb6c7e907d06dafe4687e579fce76b37e4e93b7605022da52e6ccc26fd2",
+      "score": 116,
+      "content": "test\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_12.txt",
+      "sha": null,
+      "content_sha256": "55e5d1ba2053e739224a4d88094f3f4f9cd503ef067e216eda3e1e0b11d84771",
+      "score": 116,
+      "content": "One 1\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_8.txt",
+      "sha": null,
+      "content_sha256": "3eae1599bb7f187b86d6427942d172ba8dd7ee5962aab03e0839ad9d59c37eb0",
+      "score": 116,
+      "content": "Foo\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_german_2.txt",
+      "sha": null,
+      "content_sha256": "5173f710e603c1483b3a6ca9a414202094c9792b53ad54f3eb45db5894d34650",
+      "score": 116,
+      "content": "Hey:)"
+    },
+    {
+      "path": "test/trimmed/embedded_email_9.txt",
+      "sha": null,
+      "content_sha256": "842c88863910f6eab22edcbdbe9f0f4dd96c6b46c711bd40277b36b8178943c4",
+      "score": 116,
+      "content": "Bar\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_11.txt",
+      "sha": null,
+      "content_sha256": "14a36e848f2c31b5c469c0b7287a4568447450ad9a72a914f09b909880fe03a9",
+      "score": 116,
+      "content": "Before\n"
+    },
+    {
+      "path": "test/before/embedded_email_german_3.txt",
+      "sha": null,
+      "content_sha256": "987d7f667498c71392f69d14e75f41799d458964e03645ed05667906c1ed5cc0",
+      "score": 116,
+      "content": "Gruß Discourse\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_10.txt",
+      "sha": null,
+      "content_sha256": "e84dd29315cc8be0fece5102da6b5d1f87145be474caa94644d017f45e9da67c",
+      "score": 116,
+      "content": "Thank you.\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_norwegian.txt",
+      "sha": null,
+      "content_sha256": "3a79cff8bffcc9d4421dfd15037e827809526f3960d364c0f2406cd1a8ee0412",
+      "score": 116,
+      "content": "Thanx :-)\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_13.txt",
+      "sha": null,
+      "content_sha256": "78f18947eacb28924b63c4e5451c051cecf557e177ff6980abe1f300b8872575",
+      "score": 116,
+      "content": "yes we're fine\n\nthanks\n"
+    },
+    {
+      "path": "test/emails/text_only.txt",
+      "sha": null,
+      "content_sha256": "951ee897106dd6ab04726549c63a2e9a63a5ae56f79f84c1b234b28ffca4030d",
+      "score": 116,
+      "content": "Email with only text.\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_chinese_2.txt",
+      "sha": null,
+      "content_sha256": "66aa727b880a5912eb84bdebf70c03f2fd3d5f4be9310c0b0a0234c3a60f0637",
+      "score": 116,
+      "content": "请看一下这个。\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_italian_2.txt",
+      "sha": null,
+      "content_sha256": "81b88f2c8b6e342f9a91e48f68b7aa6af0ad773b5cc2c7eb38dd9b2809173b05",
+      "score": 116,
+      "content": "Puoi dare un'occhiata?\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_german_3.txt",
+      "sha": null,
+      "content_sha256": "987d7f667498c71392f69d14e75f41799d458964e03645ed05667906c1ed5cc0",
+      "score": 116,
+      "content": "Gruß Discourse\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_french_1.txt",
+      "sha": null,
+      "content_sha256": "4d2a282e0c5e9ce31041f63579e2a0a87e18d232e01822e13e1b1fd8ffd5211e",
+      "score": 116,
+      "content": "C'est super !\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_norwegian_2.txt",
+      "sha": null,
+      "content_sha256": "0ab70374d8a5a92b44524989ee6f2f9190218d7d954be6ee5a9405d84393deaf",
+      "score": 116,
+      "content": "Kan du se på dette?\n"
+    },
+    {
+      "path": "test/trimmed/embedded_email_spanish_3.txt",
+      "sha": null,
+      "content_sha256": "339e8a8dc3ed11f1b325c3ccce56269885cb97a2f4bab5d1dc43b42e61c9b881",
+      "score": 116,
+      "content": "¿Puedes revisar esto?\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [
+    {
+      "path": "test/elided/embedded_email_19.txt",
+      "error": "empty content"
+    }
+  ],
+  "fetch_error_count": 1,
+  "generated_at": "2026-11-29T14:25:08.947761+00:00"
+}

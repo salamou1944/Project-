@@ -1,0 +1,90 @@
+{
+  "canonical_source": "github:dokku/heroku-buildpack-nginx",
+  "repo": "dokku/heroku-buildpack-nginx",
+  "revision_sha": "02761b56f4a743d38cce548d7ccdeec280768cf9",
+  "default_branch": "master",
+  "pushed_at": "2026-11-25T22:35:32Z",
+  "repo_updated_at": "2026-06-19T17:17:26Z",
+  "license": "CC0-1.0",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha": null,
+      "content_sha256": "48601b15d0719ce4da304da41736fca001decefe0682f76c0ec645e461bb94f5",
+      "score": 198,
+      "content": "---\nname: \"ci\"\n\n# yamllint disable-line rule:truthy\non:\n  pull_request:\n    branches:\n      - master\n      - main\n  push:\n    branches:\n      - master\n      - main\n  release:\n    types: [created]\n\njobs:\n  lint:\n    if: github.event_name != 'release'\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@v7\n\n      - name: Run shellcheck\n        run: make test\n\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@v7\n\n      - name: Download source tarballs\n        run: |\n          source \"$GITHUB_WORKSPACE/conf/nginx-configure-flags\"\n          cd /tmp\n          curl -sSL \"https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz\" | tar xz\n          curl -sSL \"https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE_VERSION}/pcre2-${PCRE_VERSION}.tar.gz\" | tar xz\n          curl -sSL \"https://github.com/madler/zlib/archive/v${ZLIB_VERSION}.tar.gz\" | tar xz\n\n      - name: Compile nginx\n        run: |\n          source \"$GITHUB_WORKSPACE/conf/nginx-configure-flags\"\n          cd /tmp/nginx-${NGINX_VERSION}\n          ./configure \\\n            --prefix=/tmp/nginx-build \\\n            --with-pcre=../pcre2-${PCRE_VERSION} \\\n            --with-zlib=../zlib-${ZLIB_VERSION} \\\n            \"${NGINX_CONFIGURE_FLAGS[@]}\"\n          sed -i \"/CFLAGS/s/ \\-O //g\" objs/Makefile\n          make -j\"$(nproc)\"\n\n      - name: Verify nginx binary\n        run: |\n          source \"$GITHUB_WORKSPACE/conf/nginx-configure-flags\"\n          /tmp/nginx-${NGINX_VERSION}/objs/nginx -V\n\n      - name: Upload release assets\n        if: github.event_name == 'release'\n        env:\n          GH_TOKEN: ${{ github.token }}\n        run: |\n          source \"$GITHUB_WORKSPACE/conf/nginx-configure-flags\"\n          cp /tmp/nginx-${NGINX_VERSION}/objs/nginx \"/tmp/nginx-${NGINX_VERSION}-linux-amd64\"\n          chmod +x \"/tmp/nginx-${NGINX_VERSION}-linux-amd64\"\n          gh release upload \"${{ github.event.release.tag_name }}\" \\\n            \"/tmp/nginx-${NGINX_VERSION}-linux-amd64\"\n"
+    },
+    {
+      "path": ".github/workflows/deploy.yml",
+      "sha": null,
+      "content_sha256": "99f77c73bfa1f1fd252c9efe645cf4a47b00d9308fe51ae417f2e2d901a752d2",
+      "score": 198,
+      "content": "---\nname: 'deploy'\n\n# yamllint disable-line rule:truthy\non:\n  push:\n    branches:\n      - master\n      - main\n\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Cloning repo\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n\n      - name: Push to dokku\n        uses: dokku/github-action@master\n        with:\n          git_remote_url: 'ssh://dokku@dokku.com/nginx-buildpack'\n          # specify `--force` as a flag for git pushes\n          git_push_flags: '--force'\n          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}\n"
+    },
+    {
+      "path": ".github/workflows/review-app.yml",
+      "sha": null,
+      "content_sha256": "88ba602ee66e193311db9d0b419aa0c1e24a97daa1aace3505b64eea634bb5ad",
+      "score": 126,
+      "content": "---\nname: \"review-app\"\n\n# yamllint disable-line rule:truthy\non:\n  # onl run this workflow on pull request events\n  pull_request\n\njobs:\n  review_app:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Cloning repo\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n\n      - name: Push to dokku\n        uses: dokku/github-action@master\n        with:\n          # create a review app\n          command: review-apps:create\n          git_remote_url: \"ssh://dokku@dokku.com/nginx-buildpack\"\n          # specify `--force` as a flag for git pushes\n          git_push_flags: \"--force\"\n          # specify a name for the review app\n          review_app_name: nginx-buildpack-${{ github.event.pull_request.number }}\n          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}\n"
+    },
+    {
+      "path": ".github/workflows/review-app-cleanup.yml",
+      "sha": null,
+      "content_sha256": "ca3785b6ccf5d5af7de440692e6d0d06ecc1a78365a01bd173d371604d699cbf",
+      "score": 126,
+      "content": "---\nname: 'review-app-cleanup'\n\n# yamllint disable-line rule:truthy\non:\n  # onl run this workflow on pull request events\n  pull_request:\n    types:\n      - closed\n\njobs:\n  destroy_review_app:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Cloning repo\n        uses: actions/checkout@v7\n\n      - name: Destroy the review app\n        uses: dokku/github-action@master\n        with:\n          # destroy a review app\n          command: review-apps:destroy\n          git_remote_url: 'ssh://dokku@dokku.com/nginx-buildpack'\n          # specify a name for the review app\n          review_app_name: nginx-buildpack-${{ github.event.pull_request.number }}\n          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "b89bf2070a92f5b41d4d82aed40d49119aeba8604335ab62c7dcf35f49120444",
+      "score": 100,
+      "content": "# heroku-buildpack-nginx\n\nThis is the official dokku buildpack for static websites, powered by nginx.\n\n## Usage\n\nAll static files that you want to serve should be in the root directory of your repository. No need to use a separate `www` folder. `buildpack-nginx` will automatically download the buildpack, download NGINX, compile it, and install it. The next time you push your project, the buildpack will reuse the precompiled binaries.\n\n### Dokku\n\nTo trigger detection of this buildpack you need to add a dotfile:\n\nAdd an *empty* file called `.static` to your root directory of your web project (regardless if you use a custom value for NGINX_ROOT)\n\n### Heroku\n\nHeroku users can use this buildpack by running the following command:\n\n```\nheroku buildpacks:set https://github.com/dokku/buildpack-nginx.git\n```\n\n## Configuration\n\n### Custom nginx root\n\nYou can override the nginx root via setting the `NGINX_ROOT` environment variable. This should be a relative path in your repository.\n\n```shell\n# where the app is named `static-app`\n# and the root dir is _site\ndokku config:set static-app NGINX_ROOT=_site\n```\n\n### Default to index for history routing\n\nBy default, this buildpack will 404 if a requested file is not found. For static sites that use the browser's history router to show the correct context, setting the `NGINX_DEFAULT_REQUEST` to a specific file will override this.\n\n```shell\n# where the app is named `static-app`\n# and the desired default response is index.html\ndokku config:set static-app NGINX_DEFAULT_REQUEST=index.html\n```\n\n### Custom nginx directives\n\nYou can configure following nginx directives via environment variables.\n\n- `NGINX_WORKERS` : `worker_processes` directive\n- `NGINX_WORKER_CONNECTIONS` : `worker_connections` directive\n- `NGINX_CLIENT_BODY_TIMEOUT` : `client_body_timeout` directive\n- `NGINX_CLIENT_MAX_BODY_SIZE` : `client_max_body_size` directive (in MB)\n\n```shell\n# where the app is named `static-app`\ndokku config:set static-app NGINX_WORKERS=4 \\\n                            NGINX_WORKER_CONNECTIONS=1024 \\\n                            NGINX_CLIENT_BODY_TIMEOUT=5 \\\n                            NGINX_CLIENT_MAX_BODY_SIZE=1\n```\n\n### Custom nginx config file\n\nYou may completely override the built-in nginx config by placing an `app-nginx.conf.sigil` file in the root, modeled after our own [`conf/app-nginx.conf.sigil`](https://github.com/dokku/buildpack-nginx/blob/master/conf/app-nginx.conf.sigil). This will be used inside of the container, and not by the host Dokku instance. See the [sigil project](https://github.com/gliderlabs/sigil) for more information concerning the sigil format.\n\n### Custom MIME types\n\nFiles will be served with a `Content-Type` according to a list of supported MIME types at [`conf/mime.types`](https://github.com/dokku/heroku-buildpack-nginx/blob/master/conf/mime.types). If you need to serve files of a MIME type not included in the list, you can provide your own `mime.types` file in the root.\n\n## Credits and License\n\n`buildpack-nginx` is licensed under the CC0 1.0 Universal license and has been informed by many similar projects on the web.\n\n[Florian Heinemann](http://twitter.com/TheSumOfAll/)\n"
+    },
+    {
+      "path": "Makefile",
+      "sha": null,
+      "content_sha256": "6e4b2b5e9d795d4d4b71e8fe2d0ee59f7a5dd0607e4de520b3782b28be316a75",
+      "score": 85,
+      "content": "shellcheck:\nifeq ($(shell shellcheck > /dev/null 2>&1 ; echo $$?),127)\nifeq ($(shell uname),Darwin)\n\tbrew install shellcheck\nelse\n\tsudo add-apt-repository 'deb http://archive.ubuntu.com/ubuntu trusty-backports main restricted universe multiverse'\n\tsudo apt-get update -qq && sudo apt-get install -qq -y shellcheck\nendif\nendif\n\nci-dependencies: shellcheck\n\nlint:\n\t@echo linting...\n\t@$(QUIET) find ./ -maxdepth 2 -not -path '*/\\.*' | xargs file | egrep \"shell|bash\" | awk '{ print $$1 }' | sed 's/://g' | xargs shellcheck -e SC2069\n\nsetup:\n\t$(MAKE) ci-dependencies\n\ntest: setup lint\n"
+    },
+    {
+      "path": "bin/ci-pre-deploy",
+      "sha": null,
+      "content_sha256": "68004d7459426ec16ed9249377f6f60aae313bb8c111be9db3e4c1140f6bea26",
+      "score": 70,
+      "content": "#!/bin/sh -l\nif [ \"$IS_REVIEW_APP\" = \"true\" ]; then\n  git config --global user.name 'Dokku Bot'\n  git config --global user.email no-reply@dokku.com\n\n  echo \"-----> Purging repo cache\"\n  ssh \"$SSH_REMOTE\" -- repo:purge-cache \"$APP_NAME\"\n\n  echo \"-----> Setting the test domain name\"\n  ssh \"$SSH_REMOTE\" -- domains:set \"$APP_NAME\" \"$APP_NAME.dokku.net\"\n\n  echo \"-----> Ensure test includes vendored app-nginx.conf.sigil\"\n  cp conf/app-nginx.conf.sigil app-nginx.conf.sigil\n  git add app-nginx.conf.sigil\n  git commit -qm \"feat: specify custom app-nginx.conf.sigil\"\n\n  echo \"-----> Ensure test includes vendored mime.types\"\n  cp conf/mime.types mime.types\n  git add mime.types\n  git commit -qm \"feat: specify custom mime.types\"\n\n  echo \"-----> Setting the buildpack to the current ref $GITHUB_HEAD_REF\"\n  echo \"https://github.com/${GITHUB_REPOSITORY}.git#$GITHUB_HEAD_REF\" >.buildpacks\n  git add .buildpacks\n  git commit -qm \"feat: specify $GITHUB_SHA as buildpack\"\n\n  git rev-parse HEAD >ci-commit-override\nelse\n  echo \"-----> Setting the buildpack to the current ref $GITHUB_REF_NAME\"\n  ssh \"$SSH_REMOTE\" -- buildpacks:set \"$APP_NAME\" \"https://github.com/${GITHUB_REPOSITORY}.git#${GITHUB_REF_NAME}\"\nfi\n"
+    },
+    {
+      "path": "bin/ci-post-review-app-destroy",
+      "sha": null,
+      "content_sha256": "703a83320576b9028cfc7329909dac62565d5c5bc1c1f4e278976522f00b5f22",
+      "score": 70,
+      "content": "#!/bin/sh -l\n\necho \"Running ci-post-review-app-destroy\"\n"
+    },
+    {
+      "path": ".github/dependabot.yaml",
+      "sha": null,
+      "content_sha256": "ac78d2b3f6be3d4d42a551cae65408625a90bf7b46bdd273f8d2ff47c0d20add",
+      "score": 33,
+      "content": "---\nversion: 2\nupdates:\n  - package-ecosystem: \"github-actions\"\n    directory: \"/\"\n    schedule:\n      interval: daily\n    open-pull-requests-limit: 10\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-11-29T14:25:08.023944+00:00"
+}

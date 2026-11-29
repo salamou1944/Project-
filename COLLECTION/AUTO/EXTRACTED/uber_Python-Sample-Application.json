@@ -1,0 +1,219 @@
+{
+  "canonical_source": "github:uber/Python-Sample-Application",
+  "repo": "uber/Python-Sample-Application",
+  "revision_sha": "cfb2ca24b48dbe76a473cf135fbd0065e026907b",
+  "default_branch": "master",
+  "pushed_at": "2026-07-03T22:57:03Z",
+  "repo_updated_at": "2026-11-25T07:47:40Z",
+  "license": null,
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "setup.py",
+      "sha": null,
+      "content_sha256": "61d7be2439728920e328315873fe7821785ded989dc5889f3979cb83a7687c0c",
+      "score": 117,
+      "content": "from setuptools import setup, find_packages\n\nsetup(\n    name='Python-Sample-Application',\n    version='0.0.1',\n    author='Uber Engineering',\n    author_email='developer@uber.com',\n    packages=find_packages(),\n    description='Python sample application',\n)\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "f56297ee3bd7ff2ddf824e0e8e40131b3ec502eb0bc804ddcf436e11501a51d7",
+      "score": 100,
+      "content": "Example Uber app for developers\n==============================\n\n[![TravisCI](https://travis-ci.org/uber/Python-Sample-Application.svg?branch=master)](https://travis-ci.org/uber/Python-Sample-Application)\n[![Coverage Status](https://coveralls.io/repos/uber/Python-Sample-Application/badge.png)](https://coveralls.io/r/uber/Python-Sample-Application)\n\nhttps://developer.uber.com/\n\nWhat Is This?\n-------------\n\nThis is a simple Python/Flask application intended to provide a working example of Uber's external API. The goal of these endpoints is to be simple, well-documented and to provide a base for developers to develop other applications off of.\n\n\nHow To Use This\n---------------\n\n1. Navigate over to https://developer.uber.com/, and sign up for an Uber developer account.\n2. Register a new Uber application and make your Redirect URI `http://localhost:7000/submit` - ensure that both the `profile` and `history` OAuth scopes are checked.\n3. Fill in the relevant information in the `config.json` file in the root folder and add your client id and secret as the environment variables `UBER_CLIENT_ID` and `UBER_CLIENT_SECRET`.\n4. Run `export UBER_CLIENT_ID=\"`*{your client id}*`\"&&export UBER_CLIENT_SECRET=\"`*{your client secret}*`\"`\n5. Run `pip install -r requirements.txt` to install dependencies\n6. Run `python app.py`\n7. Navigate to http://localhost:7000 in your browser\n\n\nTesting\n-------\n\n1. Install the dependencies with `make bootstrap`\n2. Run the command `make test`\n3. If you delete the fixtures, or decide to add some of your own, you’ll have to re-generate them, and the way this is done is by running the app, getting an auth_token from the main page of the app. Paste that token in place of the `test_auth_token` at the top of the `test_endpoints.py` file, then run the tests.\n\n\nDevelopment\n-----------\n\nIf you want to work on this application we’d love your pull requests and tickets on GitHub!\n\n1. If you open up a ticket, please make sure it describes the problem or feature request fully.\n2. If you send us a pull request, make sure you add a test for what you added, and make sure the full test suite runs with `make test`.\n\nDeploy to Heroku\n----------------\n\nClick the button below to set up this sample app on Heroku:\n\n[![Deploy](https://www.herokucdn.com/deploy/button.png)](https://heroku.com/deploy)\n\nAfter creating your app on Heroku, you have to configure the redirect URL for your Uber OAuth app. Use a `https://`*{your-app-name}*`.herokuapp.com/submit` URL.\nYou will also want to configure the heroku environment variable FLASK_DEBUG=False in order to properly serve SSL traffic.\n\nMaking Requests\n---------------\n\nThe base for all requests is https://api.uber.com/v1/, to find a list of all available endpoints, please visit: https://developer.uber.com/v1/endpoints/\n"
+    },
+    {
+      "path": "test/test_endpoints.py",
+      "sha": null,
+      "content_sha256": "d1da8e098621ab2ebf955b6ab4a1be81a2184efe156df505b8ec3be8c17be8cd",
+      "score": 93,
+      "content": "import unittest\n\nfrom betamax import Betamax\nfrom app import app\n\nwith Betamax.configure() as config:\n    config.cassette_library_dir = 'test/fixtures'\n\ntest_auth_token = '[REDACTED]'\n\n\nclass TestCases(unittest.TestCase):\n    def setUp(self):\n        # Necessary to disable SSLify\n        app.debug = True\n        self.test_app = app.test_client()\n        self.session = app.requests_session\n\n    def test_health_endpoint(self):\n        \"\"\"Assert that the health endpoint works.\"\"\"\n        response = app.test_client().get('/health')\n        self.assertEquals(response.data, ';-)')\n\n    def test_root_endpoint(self):\n        \"\"\"Assert that the / endpoint correctly redirects to login.uber.com.\"\"\"\n        response = app.test_client().get('/')\n        self.assertIn('login.uber.com', response.data)\n\n    def test_submit_endpoint_failure(self):\n        \"\"\"Assert that the submit endpoint returns no code in the response.\"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('submit_failure'):\n                response = client.get('/submit?code=not_a_code')\n        self.assertIn('None', response.data)\n\n    def test_products_endpoint_returns_success(self):\n        \"\"\"Assert that the products endpoint returns success.\n\n        When a valid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('products_success'):\n                response = client.get('/products')\n        self.assertIn('products', response.data)\n        self.assertEquals(response.status_code, 200)\n\n    def test_products_endpoint_returns_failure(self):\n        \"\"\"Assert that the products endpoint returns failure.\n\n        When an invalid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = 'NOT_A_CODE'\n            with Betamax(self.session).use_cassette('products_failure'):\n                response = client.get('/products')\n        self.assertEquals(response.status_code, 401)\n\n    def test_time_estimates_endpoint_returns_success(self):\n        \"\"\"Assert that the time estimates endpoint returns success.\n\n        When a valid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('time_estimates_success'):\n                response = client.get('/time')\n        self.assertIn('times', response.data)\n        self.assertEquals(response.status_code, 200)\n\n    def test_time_estimates_endpoint_returns_failure(self):\n        \"\"\"Assert that the time estimates endpoint returns failure.\n\n        When an invalid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = 'NOT_A_CODE'\n            with Betamax(app.requests_session).use_cassette('time_estimates_failure'):\n                response = client.get('/time')\n        self.assertEquals(response.status_code, 401)\n\n    def test_price_estimates_endpoint_returns_success(self):\n        \"\"\"Assert that the price estimates endpoint returns success.\n\n        When a valid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('price_estimates_success'):\n                response = client.get('/price')\n        self.assertIn('prices', response.data)\n        self.assertEquals(response.status_code, 200)\n\n    def test_price_estimates_endpoint_returns_failure(self):\n        \"\"\"Assert that the price estimates endpoint returns failure.\n\n        When an invalid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = 'NOT_A_CODE'\n            with Betamax(app.requests_session).use_cassette('price_estimates_failure'):\n                response = client.get('/price')\n        self.assertEquals(response.status_code, 401)\n\n    def test_history_endpoint_returns_success(self):\n        \"\"\"Assert that the history endpoint returns success.\n\n        When a valid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('history_success'):\n                response = client.get('/history')\n        self.assertIn('history', response.data)\n        self.assertEquals(response.status_code, 200)\n\n    def test_history_endpoint_returns_failure(self):\n        \"\"\"Assert that the price estimates endpoint returns failure.\n\n        When an invalid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = 'NOT_A_CODE'\n            with Betamax(app.requests_session).use_cassette('history_failure'):\n                response = client.get('/history')\n        self.assertEquals(response.status_code, 401)\n\n    def test_me_endpoint_returns_success(self):\n        \"\"\"Assert that the me endpoint returns success.\n\n        When a valid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = test_auth_token\n            with Betamax(app.requests_session).use_cassette('me_success'):\n                response = client.get('/me')\n        self.assertIn('picture', response.data)\n        self.assertEquals(response.status_code, 200)\n\n    def test_me_endpoint_returns_failure(self):\n        \"\"\"Assert that the me endpoint returns failure.\n\n        When an invalid key is passed in.\n        \"\"\"\n        with app.test_client() as client:\n            with client.session_transaction() as session:\n                session['access_token'] = 'NOT_A_CODE'\n            with Betamax(app.requests_session).use_cassette('me_failure'):\n                response = client.get('/me')\n        self.assertEquals(response.status_code, 401)\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "test/fixtures/preserve_exact_bytes.json",
+      "sha": null,
+      "content_sha256": "fd88d6fe7daf7803c57ae6a6dffa3fdd1d80d20f8ff56a4c65a78b229cfcea4c",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"base64_string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept-Encoding\": [\"gzip, deflate\"], \"Accept\": [\"*/*\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://httpbin.org/get\"}, \"response\": {\"body\": {\"base64_string\": \"ewogICJhcmdzIjoge30sIAogICJoZWFkZXJzIjogewogICAgIkFjY2VwdCI6ICIqLyoiLCAKICAgICJBY2NlcHQtRW5jb2RpbmciOiAiZ3ppcCwgZGVmbGF0ZSIsIAogICAgIkNvbm5lY3Rpb24iOiAiY2xvc2UiLCAKICAgICJIb3N0IjogImh0dHBiaW4ub3JnIiwgCiAgICAiVXNlci1BZ2VudCI6ICJweXRob24tcmVxdWVzdHMvMi4zLjAgQ1B5dGhvbi8yLjcuNSBEYXJ3aW4vMTMuMi4wIiwgCiAgICAiWC1SZXF1ZXN0LUlkIjogImFkYmJkMTUzLTk1MjYtNDk4Ni04NTI1LTZjNWUxMGNkNDA5ZSIKICB9LCAKICAib3JpZ2luIjogIjguMjYuMTU3LjEyOCIsIAogICJ1cmwiOiAiaHR0cHM6Ly9odHRwYmluLm9yZy9nZXQiCn0=\", \"encoding\": null}, \"headers\": {\"content-length\": [\"353\"], \"server\": [\"gunicorn/18.0\"], \"connection\": [\"keep-alive\"], \"access-control-allow-credentials\": [\"true\"], \"date\": [\"Fri, 22 Aug 2014 18:11:35 GMT\"], \"access-control-allow-origin\": [\"*\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://httpbin.org/get\"}, \"recorded_at\": \"2014-08-22T18:11:34\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/me_failure.json",
+      "sha": null,
+      "content_sha256": "07ca0660d0d2ba0367ab5ef1cf28416af57f5269ef3e8d427357e02a5f12ff57",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"bearer NOT_A_CODE\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/me\"}, \"response\": {\"body\": {\"string\": \"{\\\"message\\\":\\\"Invalid OAuth 2.0 credentials provided.\\\",\\\"code\\\":\\\"unauthorized\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"75\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"date\": [\"Fri, 22 Aug 2014 19:22:26 GMT\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"Unauthorized\", \"code\": 401}, \"url\": \"https://api.uber.com/v1/me\"}, \"recorded_at\": \"2014-08-22T19:22:25\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/time_estimates_failure.json",
+      "sha": null,
+      "content_sha256": "79c61eca1ca987758028fa1241e05c0f07482bf75c00bc9d4ea995180e497fc1",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"bearer NOT_A_CODE\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/estimates/time?start_longitude=-122.402367&start_latitude=37.781955\"}, \"response\": {\"body\": {\"string\": \"{\\\"message\\\":\\\"No authentication provided.\\\",\\\"code\\\":\\\"unauthorized\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"63\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"date\": [\"Fri, 01 Aug 2014 20:19:38 GMT\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"Unauthorized\", \"code\": 401}, \"url\": \"https://api.uber.com/v1/estimates/time?start_longitude=-122.402367&start_latitude=37.781955\"}, \"recorded_at\": \"2014-08-01T20:19:38\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/products_failure.json",
+      "sha": null,
+      "content_sha256": "2c5bc2030653e5f7479a6c58309200a95b5791b6899c15ffb1f9138c456a7191",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"bearer NOT_A_CODE\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/products?latitude=37.781955&longitude=-122.402367\"}, \"response\": {\"body\": {\"string\": \"{\\\"message\\\":\\\"No authentication provided.\\\",\\\"code\\\":\\\"unauthorized\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"63\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"date\": [\"Fri, 01 Aug 2014 20:19:37 GMT\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"Unauthorized\", \"code\": 401}, \"url\": \"https://api.uber.com/v1/products?latitude=37.781955&longitude=-122.402367\"}, \"recorded_at\": \"2014-08-01T20:19:38\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/price_estimates_failure.json",
+      "sha": null,
+      "content_sha256": "0c99f02972917046609ce522c63cd7e805a368a51cc3c507a56ce181d8f8791b",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"bearer NOT_A_CODE\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/estimates/price?start_longitude=-122.402367&end_longitude=-122.416743&start_latitude=37.781955&end_latitude=37.744352\"}, \"response\": {\"body\": {\"string\": \"{\\\"message\\\":\\\"No authentication provided.\\\",\\\"code\\\":\\\"unauthorized\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"63\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"date\": [\"Fri, 01 Aug 2014 20:19:37 GMT\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"Unauthorized\", \"code\": 401}, \"url\": \"https://api.uber.com/v1/estimates/price?start_longitude=-122.402367&end_longitude=-122.416743&start_latitude=37.781955&end_latitude=37.744352\"}, \"recorded_at\": \"2014-08-01T20:19:37\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/history_failure.json",
+      "sha": null,
+      "content_sha256": "3e46338c70e7510364edee74fcbb807d40e3b5374a7cbb6445506e37ed57e053",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"bearer NOT_A_CODE\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.4.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1.1/history?limit=5&offset=0\"}, \"response\": {\"body\": {\"string\": \"{\\\"message\\\":\\\"Invalid OAuth 2.0 credentials provided.\\\",\\\"code\\\":\\\"unauthorized\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"75\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"date\": [\"Mon, 06 Oct 2014 16:58:57 GMT\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"Unauthorized\", \"code\": 401}, \"url\": \"https://api.uber.com/v1.1/history?limit=5&offset=0\"}, \"recorded_at\": \"2014-10-06T16:58:57\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/global_preserve_exact_body_bytes.json",
+      "sha": null,
+      "content_sha256": "fca7db519e2c1ce22c2ee4654f70d2c151d9e5b394d6033ab07ff6c5bc5dcd08",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"base64_string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept-Encoding\": [\"gzip, deflate\"], \"Accept\": [\"*/*\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://httpbin.org/get\"}, \"response\": {\"body\": {\"base64_string\": \"ewogICJhcmdzIjoge30sIAogICJoZWFkZXJzIjogewogICAgIkFjY2VwdCI6ICIqLyoiLCAKICAgICJBY2NlcHQtRW5jb2RpbmciOiAiZ3ppcCwgZGVmbGF0ZSIsIAogICAgIkNvbm5lY3Rpb24iOiAiY2xvc2UiLCAKICAgICJIb3N0IjogImh0dHBiaW4ub3JnIiwgCiAgICAiVXNlci1BZ2VudCI6ICJweXRob24tcmVxdWVzdHMvMi4zLjAgQ1B5dGhvbi8yLjcuNSBEYXJ3aW4vMTMuMi4wIiwgCiAgICAiWC1SZXF1ZXN0LUlkIjogIjE1ODlmMjgzLWRkYjMtNGU0YS1hYTMzLWVjM2I0NGVlY2JjMiIKICB9LCAKICAib3JpZ2luIjogIjguMjYuMTU3LjEyOCIsIAogICJ1cmwiOiAiaHR0cHM6Ly9odHRwYmluLm9yZy9nZXQiCn0=\", \"encoding\": null}, \"headers\": {\"content-length\": [\"353\"], \"server\": [\"gunicorn/18.0\"], \"connection\": [\"keep-alive\"], \"access-control-allow-credentials\": [\"true\"], \"date\": [\"Fri, 22 Aug 2014 18:11:35 GMT\"], \"access-control-allow-origin\": [\"*\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://httpbin.org/get\"}, \"recorded_at\": \"2014-08-22T18:11:35\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/GitHub_emojis.json",
+      "sha": null,
+      "content_sha256": "cbafc892935ed36eaac30d4cb61abcccd09fa03fda17eecf15a962b4370a2354",
+      "score": 91,
+      "content": "{\"http_interactions\": [], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/submit_failure.json",
+      "sha": null,
+      "content_sha256": "1a9eaad38d9696cc4250dfbd869ae41aa65fcb340b185b50dc9fde8cd94d15e8",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"code=not_a_code&redirect_uri=http%3A%2F%2Flocalhost%3ANone%2Fsubmit&grant_type=authorization_code\", \"encoding\": \"utf-8\"}, \"headers\": {\"Content-Length\": [\"97\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Accept\": [\"*/*\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.4.0\"], \"Content-Type\": [\"application/x-www-form-urlencoded\"], \"Authorization\": [\"Basic MW14R3hFR1JxcXU3Z1g5OTE2Rnc0azkwVmlHcTdLVzA6SV8wNW9tRFNIbjM5MHFISDJreE5zd04wb004bUZlc3pBQnREckQ0RQ==\"]}, \"method\": \"POST\", \"uri\": \"https://login.uber.com/oauth/token\"}, \"response\": {\"body\": {\"string\": \"{\\\"error\\\": \\\"invalid_grant\\\"}\", \"encoding\": null}, \"headers\": {\"content-length\": [\"26\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"pragma\": [\"no-cache\"], \"cache-control\": [\"no-store\"], \"date\": [\"Mon, 06 Oct 2014 17:11:05 GMT\"], \"x-uber-app\": [\"login\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"BAD REQUEST\", \"code\": 400}, \"url\": \"https://login.uber.com/oauth/token\"}, \"recorded_at\": \"2014-10-06T17:11:05\"}], \"recorded_with\": \"betamax/0.4.0\"}"
+    },
+    {
+      "path": "test/fixtures/me_success.json",
+      "sha": null,
+      "content_sha256": "e0975e4fda15dccef94802b9dd6da1331ba87a8b6969546db77fc4c40135db97",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"[REDACTED]\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/me\"}, \"response\": {\"body\": {\"base64_string\": \"H4sIAAAAAAAAA0WMyw7CIBRE/4W1tLWlULpy78YPaNJcHhXsA0Ihxhj/XRoXLuecmXkjb2VMQaMemRj93g/lUKrzs/bOhiga2HkhF5fUFNwWi03HoawYkTXUDZ86RqhQZ8K64uH1HZ3QZMMexw3W4/EKaTewZLzAn94g2Nlk6INb3SidOrrKvAjPUK9gl5zn3/aShA6FdGtWKVmVTcsqAYwTTFnbYQICMFSa4pZIKRinilOOPl8CtsPG2gAAAA==\", \"encoding\": null}, \"headers\": {\"x-rate-limit-remaining\": [\"999\"], \"content-language\": [\"en\"], \"content-encoding\": [\"gzip\"], \"transfer-encoding\": [\"chunked\"], \"strict-transport-security\": [\"max-age=2592000\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"x-rate-limit-reset\": [\"1408737600\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"date\": [\"Fri, 22 Aug 2014 19:22:26 GMT\"], \"x-rate-limit-limit\": [\"1000\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://api.uber.com/v1/me\"}, \"recorded_at\": \"2014-08-22T19:22:25\"}], \"recorded_with\": \"betamax/0.4.0\"}",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "bearer_token"
+      ]
+    },
+    {
+      "path": "test/fixtures/time_estimates_success.json",
+      "sha": null,
+      "content_sha256": "1f2c8ddc43bbe26b9dd0d9694266971e2eb364395f5279b70977f82dcc788aa2",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"[REDACTED]\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/estimates/time?start_longitude=-122.402367&start_latitude=37.781955\"}, \"response\": {\"body\": {\"base64_string\": \"H4sIAAAAAAAAA6tWKsnMTS1WsoquVsrJT07MyaxKTYlPySwuyEmsjM9LzE1VslIKTUotcvJxdPZW0lFKLQZqSCwBChsZmOgo4VFZUJSfUppcEp+ZAjSiFGhEUk5icrZSrQ4Bm4JDw4iyB6IOw5bi0jL8doCcEuIY4YliibG5IYZnkBRi2FKSWJFJ2JoIFDuMTM2x2gFShWFBhVJtbC0AZXhg5Z4BAAA=\", \"encoding\": null}, \"headers\": {\"x-rate-limit-remaining\": [\"4991\"], \"content-language\": [\"en\"], \"content-encoding\": [\"gzip\"], \"transfer-encoding\": [\"chunked\"], \"strict-transport-security\": [\"max-age=2592000\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"x-rate-limit-reset\": [\"1406926800\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"date\": [\"Fri, 01 Aug 2014 20:19:38 GMT\"], \"x-rate-limit-limit\": [\"5000\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://api.uber.com/v1/estimates/time?start_longitude=-122.402367&start_latitude=37.781955\"}, \"recorded_at\": \"2014-08-01T20:19:38\"}], \"recorded_with\": \"betamax/0.4.0\"}",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "bearer_token"
+      ]
+    },
+    {
+      "path": "test/fixtures/products_success.json",
+      "sha": null,
+      "content_sha256": "7e6aee0e6d33a38223f6576513a713e6e092e538cb36e87cbc0929a35bba8dd0",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"[REDACTED]\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/products?latitude=37.781955&longitude=-122.402367\"}, \"response\": {\"body\": {\"base64_string\": \"H4sIAAAAAAAAA7XSQU/CMBQH8K/S9AxbVOJhN/Rk5KTDkDhDHl23NXZ9TfsGDMJ3t0NjjBuc4NJD//m//PLy9tw6zBtBnifvey7AglDU8mQy4qqGUvKEV0Q2yeIszm/grph4C7uds5NIaGzywqGhyEjKYgFuTK2VPotrNPj9jlcaxGdkTclHPFfeamiXBupu8Hwl3cNs+vgcoh/GUuUhaEJw7HUd6YVTlhSakKSVZOhUqQxo1vX5YfSXfX8ptm/Wp9Gv87chcuj0wC+INSvQMbmWrkUj/4EvtmeCrRoWd9tMp4unIXLX6pnT8Mk2iipsiFHYeAXe66vJO9/2NH0x5N720cGpcTMW6Omql3Hk6tsz4NmgWPfIv1ynwpUfr0SDKyUrHTbW88PH4Qugn78toAMAAA==\", \"encoding\": null}, \"headers\": {\"x-rate-limit-remaining\": [\"4992\"], \"content-language\": [\"en\"], \"content-encoding\": [\"gzip\"], \"transfer-encoding\": [\"chunked\"], \"strict-transport-security\": [\"max-age=2592000\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"x-rate-limit-reset\": [\"1406926800\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"date\": [\"Fri, 01 Aug 2014 20:19:37 GMT\"], \"x-rate-limit-limit\": [\"5000\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://api.uber.com/v1/products?latitude=37.781955&longitude=-122.402367\"}, \"recorded_at\": \"2014-08-01T20:19:38\"}], \"recorded_with\": \"betamax/0.4.0\"}",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "bearer_token"
+      ]
+    },
+    {
+      "path": "test/fixtures/history_success.json",
+      "sha": null,
+      "content_sha256": "c9794d8a29859cbae16bd3459c845396eb73eed342b7c5caac0a16cdaabf6399",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"[REDACTED]\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.4.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1.1/history?limit=5&offset=0\"}, \"response\": {\"body\": {\"base64_string\": \"H4sIAAAAAAAAA62TTW7bMBBG78K1aHB+yOH4KkURUBSJGojtxJYWReC7d5SFi9gGaqDRjuLokW++0Yerx+Uwu20UHNyx93OzRRjc626/W18P7tfuPB9Pv932x4c7z2Vezm5rX+3fXtvcJje4yQrKoTa3BdhIzFGFMw9uWXaTlbYWShtz9TFS8Jwq+kKZfW9x7KI1tKpGMcZpfpl3+5XDgFbNRIN7Ox2npc4vn6wC9lRjVcFPFvlsdR57nSahEDisN2qH6QuJE5ndqb0v7XxzBgFdhn+L4QZDRFXQv2LcU9fCwVcu3TPW4jV08hFUEiXRVPIjMYKwUr5BjDCG9FCMAos+IYYb0IyUrd3XwEJhqG0KPvVaPRcZvSaiNbreKcaecW3ybWDMwGiU//cyUmbr0H1gtkPIT3jxBpk0RYGrFkdoHdEGr49sMoheI3dfa5NWiGxm4YEWqVnJd2gZScFI91q2AyRPaOEmZEg5iOjVq/SeRonox1p0DSn4cQT10ssIQkUCyAMv1Bjo1mviMpbSxHeekmcwqoINgRifmh0dCxvr6/9lJEl2n3svtN5lvvy8/AHuOYdTZwQAAA==\", \"encoding\": null}, \"headers\": {\"x-rate-limit-remaining\": [\"999\"], \"content-language\": [\"en\"], \"content-encoding\": [\"gzip\"], \"transfer-encoding\": [\"chunked\"], \"strict-transport-security\": [\"max-age=2592000\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"x-rate-limit-reset\": [\"1412618400\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"date\": [\"Mon, 06 Oct 2014 17:12:33 GMT\"], \"x-rate-limit-limit\": [\"1000\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://api.uber.com/v1.1/history?limit=5&offset=0\"}, \"recorded_at\": \"2014-10-06T17:12:33\"}], \"recorded_with\": \"betamax/0.4.0\"}",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "bearer_token"
+      ]
+    },
+    {
+      "path": "test/fixtures/price_estimates_success.json",
+      "sha": null,
+      "content_sha256": "86f1c7fbf627bac750ecaf30dde3ec5eeafc578ef254342aa2cb3070159f6f90",
+      "score": 91,
+      "content": "{\"http_interactions\": [{\"request\": {\"body\": {\"string\": \"\", \"encoding\": \"utf-8\"}, \"headers\": {\"Accept\": [\"*/*\"], \"Content-Type\": [\"application/json\"], \"Accept-Encoding\": [\"gzip, deflate\"], \"Authorization\": [\"[REDACTED]\"], \"User-Agent\": [\"python-requests/2.3.0 CPython/2.7.5 Darwin/13.2.0\"]}, \"method\": \"GET\", \"uri\": \"https://api.uber.com/v1/estimates/price?start_longitude=-122.402367&end_longitude=-122.416743&start_latitude=37.781955&end_latitude=37.744352\"}, \"response\": {\"body\": {\"base64_string\": \"H4sIAAAAAAAAA5WTXU+DMBSG/8uJl0AokOG4m3pjnFcTs8SYhrXN1lg+UlrdXPbfbYcmhOLQ29P3nL7P+ThCIzlhLWQvRxA1KQT/ZBRT3jaiOOCqKBlkkG+YvFkubh/AM6IPzFrFy0LZpygJwtCEL2Q0sqaaKMyp0WtTaiMK8mZyWi23DJdaKN4IziRkKAg96FW/ihI/tuV3fLvrfxuH3bdES8kqcsCkpmenqzs4eRMoq/zZBYlnv4J0egej1e9/g4hnfpKMQCTfvfs3hG3i02J971BUWghnFj21w6CKPR+F6Cr1RvHIFJOMuhidcsBggxfnYE2tHf8wD8LURAfb9CN27O9HvTtbNPdR5BoHhAKETHzgHfKpJTr7WZrMwTGgNLi2BcfsW7nrX5hoO30GKPWjMYIIBant1yjB6+kLI8sf5N4DAAA=\", \"encoding\": null}, \"headers\": {\"x-rate-limit-remaining\": [\"4993\"], \"content-language\": [\"en\"], \"content-encoding\": [\"gzip\"], \"transfer-encoding\": [\"chunked\"], \"strict-transport-security\": [\"max-age=2592000\"], \"server\": [\"nginx\"], \"connection\": [\"keep-alive\"], \"x-rate-limit-reset\": [\"1406926800\"], \"x-uber-app\": [\"uberex-nonsandbox\"], \"date\": [\"Fri, 01 Aug 2014 20:19:37 GMT\"], \"x-rate-limit-limit\": [\"5000\"], \"content-type\": [\"application/json\"]}, \"status\": {\"message\": \"OK\", \"code\": 200}, \"url\": \"https://api.uber.com/v1/estimates/price?start_longitude=-122.402367&end_longitude=-122.416743&start_latitude=37.781955&end_latitude=37.744352\"}, \"recorded_at\": \"2014-08-01T20:19:38\"}], \"recorded_with\": \"betamax/0.4.0\"}",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "bearer_token"
+      ]
+    },
+    {
+      "path": "Makefile",
+      "sha": null,
+      "content_sha256": "1015d93edc833c424bcb328558a32543e96891e9825383ca1927b626bb6a30de",
+      "score": 85,
+      "content": ".PHONY: bootstrap clean lint test\n.DEFAULT_GOAL := test\n\ntest: clean lint\n\t@py.test test/ --cov app.py -s\n\nlint:\n\t@flake8 .\n\nclean:\n\t@find . -type f -name '*.pyc' -delete\n\nbootstrap:\n\t@pip install -r requirements.txt\n\t@pip install -r requirements-test.txt\n\t@python setup.py develop\n"
+    },
+    {
+      "path": "requirements.txt",
+      "sha": null,
+      "content_sha256": "2d0b6213b242442e1396fcd545043680262d6f94807fcede733aa463573705a8",
+      "score": 85,
+      "content": "Flask==0.10.1\nJinja2==2.7.3\nMarkupSafe==0.23\nWerkzeug==0.9.6\ngnureadline==6.3.3\nitsdangerous==0.24\nrauth==0.7.0\nrequests==2.3.0\nwsgiref==0.1.2\n\ngunicorn==18.0\nFlask-SSLify==0.1.4\n"
+    },
+    {
+      "path": "setup.cfg",
+      "sha": null,
+      "content_sha256": "49272511e8bdfabab6565bb8dbcbd78936d2270ddf64d0241829b4fb96fcb68d",
+      "score": 82,
+      "content": "[flake8]\nmax-line-length = 100\nexclude = env\n"
+    },
+    {
+      "path": "requirements-test.txt",
+      "sha": null,
+      "content_sha256": "83acf43b84f653f5118aec448e0ba25cd6a685fae492e512cbf70de6460887e0",
+      "score": 60,
+      "content": "# Test harness\npytest==2.5.2\n# Coverage\npytest-cov==1.6\n# HTTP Fixtures\nbetamax==0.4.0\n# LINT OR DIE\nflake8==2.1.0\npep8==1.5.6\npyflakes==0.8.1\n# Coveralls\ncoveralls==0.4.2\n"
+    },
+    {
+      "path": "app.json",
+      "sha": null,
+      "content_sha256": "14aa8347ec047fd31675c87ff905113380eb7cda8678536d0e9f63fa813b4ac8",
+      "score": 35,
+      "content": "{\n  \"name\": \"Uber API Python/Flask sample\",\n  \"logo\": \"http://blogcdn.uber.com/wp-content/uploads/2011/12/New-Logo-Vertical-Dark.jpg\",\n  \"repository\": \"https://github.com/uber/Python-Sample-Application\",\n  \"keywords\": [\"uber\", \"python\", \"flask\"],\n  \"env\": {\n    \"UBER_CLIENT_ID\": {\n      \"description\": \"Your Uber API client id\"\n    },\n    \"UBER_CLIENT_SECRET\": {\n      \"description\": \"Your Uber API client secret\"\n    }\n  }\n}\n"
+    },
+    {
+      "path": ".travis.yml",
+      "sha": null,
+      "content_sha256": "5f2c425ba7ba3d924aee0797f49d8f6c004a8b79b249e1a4b3dee251a60c30fe",
+      "score": 35,
+      "content": "language: python\ninstall: make bootstrap\nscript: make\nbranches:\n  except:\n    - /^v[0-9]/\nafter_success: coveralls\n"
+    },
+    {
+      "path": "config.json",
+      "sha": null,
+      "content_sha256": "f6d05e50c557d952da90c148949af263de6aab4bbfa123491a617e30825cb379",
+      "score": 35,
+      "content": "{\n    \"access_token_url\": \"https://login.uber.com/oauth/token\",\n    \"authorize_url\": \"https://login.uber.com/oauth/authorize\",\n    \"base_url\": \"https://login.uber.com/\",\n    \"scopes\": [\"profile\", \"history_lite\"],\n    \"name\": \"Sample app\",\n    \"base_uber_url\": \"https://api.uber.com/v1/\",\n    \"base_uber_url_v1_1\" : \"https://api.uber.com/v1.1/\",\n    \"start_latitude\": \"37.781955\",\n    \"start_longitude\":  \"-122.402367\",\n    \"end_latitude\": \"37.744352\",\n    \"end_longitude\": \"-122.416743\"\n}\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-11-29T14:25:10.988558+00:00"
+}

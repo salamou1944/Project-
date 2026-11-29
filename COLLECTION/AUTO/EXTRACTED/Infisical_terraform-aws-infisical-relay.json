@@ -1,0 +1,45 @@
+{
+  "canonical_source": "github:Infisical/terraform-aws-infisical-relay",
+  "repo": "Infisical/terraform-aws-infisical-relay",
+  "revision_sha": "cbd43409d78cc5a5916b90e52a97fcab94d1d585",
+  "default_branch": "main",
+  "pushed_at": "2026-11-13T06:23:40Z",
+  "repo_updated_at": "2026-11-11T17:46:44Z",
+  "license": "MIT",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "05063fe826d21d95d0c359e0acd192605a4f68307b705b4fc0baa8129ae74af2",
+      "score": 100,
+      "content": "# Infisical Terraform Relay Module \n"
+    },
+    {
+      "path": "relay-user-data.sh",
+      "sha": null,
+      "content_sha256": "8d8367455d46733c241d98b6ba4422edee6e8cdd797eebb034ab2fb8c3921191",
+      "score": 35,
+      "content": "#!/bin/bash\nset -e\n\n# Variables from Terraform template\nRELAY_NAME=\"${relay_name}\"\nAWS_REGION=\"${region}\"\nPRIMARY_REGION=\"${primary_region}\"\nINFISICAL_DOMAIN=\"${infisical_domain}\"\nRELAY_AUTH_SECRET_PARAMETER=\"${relay_auth_secret_parameter}\"\nEIP_ALLOCATION_ID=\"${eip_allocation_id}\"\n\n# Monitoring variables\nENABLE_MONITORING=\"${enable_monitoring}\"\nCLOUDWATCH_LOG_GROUP=\"${cloudwatch_log_group}\"\n\n# Log all output\nexec > >(tee /var/log/relay-setup.log)\nexec 2>&1\n\necho \"=========================================\"\necho \"Starting Infisical Relay setup...\"\necho \"Relay Name: $RELAY_NAME\"\necho \"AWS Region: $AWS_REGION\"\necho \"=========================================\"\n\n# Update system packages\necho \"Updating system packages...\"\napt-get update -y\napt-get upgrade -y\n\n# Install required packages\necho \"Installing required packages...\"\napt-get install -y curl wget unzip jq awscli\n\n# Create infisical user\necho \"Creating infisical user...\"\nuseradd --system --create-home --shell /bin/bash infisical\n\n# Install Infisical CLI\necho \"Installing Infisical CLI...\"\ncurl -1sLf 'https://artifacts-cli.infisical.com/setup.deb.sh' | bash\napt-get update && apt-get install -y infisical\n\n# Get instance metadata\necho \"Retrieving instance metadata...\"\nTOKEN=$(curl -X PUT \"http://169.254.169.254/latest/api/token\" -H \"X-aws-ec2-metadata-token-ttl-seconds: 21600\")\nINSTANCE_ID=$(curl -H \"X-aws-ec2-metadata-token: $TOKEN\" http://169.254.169.254/latest/meta-data/instance-id)\nPRIVATE_IP=$(curl -H \"X-aws-ec2-metadata-token: $TOKEN\" http://169.254.169.254/latest/meta-data/local-ipv4)\n\necho \"Instance ID: $INSTANCE_ID\"\necho \"Private IP: $PRIVATE_IP\"\n\n# Associate the pre-allocated EIP for this relay\necho \"Associating EIP allocation ID: $EIP_ALLOCATION_ID to instance: $INSTANCE_ID\"\naws ec2 associate-address \\\n  --instance-id $INSTANCE_ID \\\n  --allocation-id $EIP_ALLOCATION_ID \\\n  --region $AWS_REGION\n\n# Wait a moment for association to complete\nsleep 10\n\n# Get the associated public IP\necho \"Getting associated EIP...\"\nPUBLIC_IP=$(aws ec2 describe-addresses \\\n  --region $AWS_REGION \\\n  --allocation-ids $EIP_ALLOCATION_ID \\\n  --query 'Addresses[0].PublicIp' \\\n  --output text)\n\nif [ \"$PUBLIC_IP\" = \"None\" ] || [ \"$PUBLIC_IP\" = \"null\" ] || [ -z \"$PUBLIC_IP\" ]; then\n  echo \"ERROR: Failed to associate or retrieve EIP\"\n  exit 1\nfi\n\necho \"Successfully associated EIP: $PUBLIC_IP\"\n\n# Retrieve relay auth secret from Parameter Store\necho \"Retrieving relay auth secret from Parameter Store...\"\n\nINFISICAL_RELAY_AUTH_SECRET=$(aws ssm get-parameter \\\n  --name \"$RELAY_AUTH_SECRET_PARAMETER\" \\\n  --with-decryption \\\n  --region $PRIMARY_REGION \\\n  --query Parameter.Value \\\n  --output text)\n\nif [ -z \"$INFISICAL_RELAY_AUTH_SECRET\" ]; then\n  echo \"ERROR: Failed to retrieve valid relay auth secret from Parameter Store\"\n  echo \"Please update the SSM parameter $RELAY_AUTH_SECRET_PARAMETER with a real secret\"\n  exit 1\nfi\n\necho \"Retrieved relay auth secret from Parameter Store\"\n\necho \"Infisical Domain: $INFISICAL_DOMAIN\"\n\n# Configure firewall (ufw)\necho \"Configuring firewall...\"\nufw --force enable\nufw allow 22/tcp    # SSH access\nufw allow 8443/tcp  # Relay platform communication\nufw allow 2222/tcp  # SSH reverse tunnel\n\n# Install and start instance relay using systemd method\necho \"Installing Infisical Instance Relay as systemd service...\"\n\n# Set environment variable for instance relay\nexport INFISICAL_RELAY_AUTH_SECRET=\"[REDACTED]\"\n\n# Install instance relay as systemd service\necho \"Installing instance relay...\"\nsudo INFISICAL_RELAY_AUTH_SECRET=\"[REDACTED]\" infisical relay systemd install \\\n  --type=instance \\\n  --name \"$RELAY_NAME\" \\\n  --domain \"$INFISICAL_DOMAIN\" \\\n  --host \"$PUBLIC_IP\"\n\n# Start the service (systemd install enables but doesn't start)\nsudo systemctl start infisical-relay\n\n# Wait a moment and check service status\nsleep 5\nif systemctl is-active --quiet infisical-relay.service; then\n  echo \"Infisical Relay service started successfully!\"\n  systemctl status infisical-relay.service --no-pager\nelse\n  echo \"Infisical Relay service failed to start\"\n  systemctl status infisical-relay.service --no-pager\n  journalctl -u infisical-relay.service --no-pager -n 20\nfi\n\n# Install and configure CloudWatch Agent if monitoring is enabled\nif [ \"$ENABLE_MONITORING\" = \"true\" ]; then\n  echo \"=========================================\"\n  echo \"Installing CloudWatch Agent...\"\n  echo \"=========================================\"\n\n  # Download and install CloudWatch Agent\n  wget -q https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb -O /tmp/amazon-cloudwatch-agent.deb\n  dpkg -i /tmp/amazon-cloudwatch-agent.deb\n  rm /tmp/amazon-cloudwatch-agent.deb\n\n  # Create CloudWatch Agent configuration\n  mkdir -p /opt/aws/amazon-cloudwatch-agent/etc\n  cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF\n{\n  \"agent\": {\n    \"run_as_user\": \"root\",\n    \"logfile\": \"/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log\"\n  },\n  \"logs\": {\n    \"logs_collected\": {\n      \"files\": {\n        \"collect_list\": [\n          {\n            \"file_path\": \"/var/log/relay-setup.log\",\n            \"log_group_name\": \"$CLOUDWATCH_LOG_GROUP\",\n            \"log_stream_name\": \"{instance_id}/$RELAY_NAME/setup\"\n          }\n        ]\n      },\n      \"journald\": {\n        \"collect_list\": [\n          {\n            \"unit\": \"infisical-relay.service\",\n            \"log_group_name\": \"$CLOUDWATCH_LOG_GROUP\",\n            \"log_stream_name\": \"{instance_id}/$RELAY_NAME/service\"\n          }\n        ]\n      }\n    },\n    \"force_flush_interval\": 15\n  }\n}\nEOF\n\n  # Start CloudWatch Agent\n  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \\\n    -a fetch-config \\\n    -m ec2 \\\n    -s \\\n    -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json\n\n  # Verify CloudWatch Agent started\n  sleep 2\n  if systemctl is-active --quiet amazon-cloudwatch-agent; then\n    echo \"CloudWatch Agent started successfully!\"\n  else\n    echo \"WARNING: CloudWatch Agent failed to start\"\n    systemctl status amazon-cloudwatch-agent --no-pager || true\n  fi\nfi\n\necho \"=========================================\"\necho \"Infisical Relay setup completed!\"\necho \"Service status: $(systemctl is-active infisical-relay.service)\"\necho \"CloudWatch Agent: $(systemctl is-active amazon-cloudwatch-agent 2>/dev/null || echo 'not installed')\"\necho \"Public IP: $PUBLIC_IP\"\necho \"Relay Name: $RELAY_NAME\"\necho \"=========================================\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-11-29T14:25:11.938359+00:00"
+}
