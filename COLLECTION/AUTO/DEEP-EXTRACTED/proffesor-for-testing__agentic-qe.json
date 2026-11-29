@@ -1,7 +1,7 @@
 {
   "canonical_source": "github:proffesor-for-testing/agentic-qe",
   "repo": "proffesor-for-testing/agentic-qe",
-  "revision_sha": "9a42d9ebd56ed419925738cef5cf84748a108d9e",
+  "revision_sha": "26a2e2bf7e19d6062e833ab1895779a6bad89330",
   "default_branch": "main",
   "license": "MIT",
   "description": "Agentic QE Fleet is an open-source AI-powered QA/QE platform designed for use with Coding Agents (works best with Claude Code) featuring specialized agents and skills to support testing activities for a product at any stage of the SDLC. Free to use, fork, build, and contribute. Based on the Agentic QE Framework created by Dragan Spiridonov.",
@@ -11,10 +11,10 @@
     "agents",
     "quality-engineering"
   ],
-  "source_pushed_at": "2026-11-21T13:21:34Z",
-  "source_updated_at": "2026-11-21T22:39:42Z",
-  "stargazers_count": 533,
-  "size_kb": 104674,
+  "source_pushed_at": "2026-11-28T14:37:12Z",
+  "source_updated_at": "2026-11-27T07:23:34Z",
+  "stargazers_count": 537,
+  "size_kb": 107253,
   "tree_truncated": false,
   "files": [
     {
@@ -220,16 +220,6 @@
       "content": "# HNSW Vector Loading Performance Benchmark\r\n\r\n## Problem\r\n\r\nLoading 5,073 HNSW vectors (768 dimensions) at CLI startup took ~16-18 seconds due to the pure JavaScript HNSW graph construction algorithm. The `InMemoryHNSWIndex` rebuilt the full navigable small-world graph on every session start, with O(n * efConstruction * log(n) * dim) complexity.\r\n\r\n## Solution\r\n\r\nReplaced `InMemoryHNSWIndex` (pure JS HNSW) with `RuvectorFlatIndex` — a flat vector store that uses `@ruvector/gnn` (Rust/NAPI) for native differentiable search ranking, with pre-cached L2 norms for fast cosine similarity scoring.\r\n\r\nKey optimizations:\r\n- **No graph construction at load time** — vectors stored flat as `Float32Array`, O(1) per insert\r\n- **Native Rust ranking** via `@ruvector/gnn differentiableSearch` for top-k candidate selection\r\n- **Pre-cached norms** at insert time — cosine similarity reduces to dot product + 1 division\r\n- **Zero-copy Float32Array** — no `Array.from()` conversions between search and scoring\r\n- **Float32Array buffer view** for SQLite BLOB deserialization (replaces per-element `readFloatLE`)\r\n\r\n## Benchmark Configuration\r\n\r\n| Parameter | Value |\r\n|-----------|-------|\r\n| Vectors | 5,073 |\r\n| Dimensions | 768 (MiniLM all-MiniLM-L6-v2) |\r\n| Search queries | 100 |\r\n| k (top results) | 5 |\r\n| Platform | Linux aarch64, Node.js v24.13.0 |\r\n| Native backend | @ruvector/gnn v0.1.22 (Rust/NAPI) |\r\n\r\n## Results\r\n\r\n| Implementation | Build (ms) | Search (ms) | Avg/query (ms) | Memory (MB) | Recall |\r\n|---|---:|---:|---:|---:|---:|\r\n| Pure JS HNSW (efC=200) + readFloatLE **[OLD]** | 17,951 | 234 | 2.34 | 85 | 70.2% |\r\n| Pure JS HNSW (efC=200) + Float32Array deser | 16,062 | 390 | 3.90 | 98 | 69.8% |\r\n| Pure JS HNSW (efC=50) + Float32Array deser | 10,612 | 258 | 2.58 | 72 | 69.2% |\r\n| Pure JS HNSW (efC=50) + readFloatLE | 9,161 | 223 | 2.23 | 96 | 65.8% |\r\n| @ruvector/gnn raw (Rust, no cosine scores) | 4 | 877 | 8.77 | 2 | 100.0% |\r\n| **RuvectorFlatIndex [NEW]** | **65** | **337** | **3.37** | **25** | **100.0%** |\r\n\r\n## Summary\r\n\r\n| Metric | Old | New | Change |\r\n|---|---|---|---|\r\n| Build/load time | 17,951ms | 65ms | **276x faster** |\r\n| Search per query | 2.34ms | 3.37ms | ~same (1.4x) |\r\n| Recall accuracy | 70.2% | 100.0% | **Perfect** |\r\n| Memory usage | 85MB | 25MB | **3.4x less** |\r\n\r\n### Why search is ~same speed despite brute-force\r\n\r\nAt 5,073 vectors, the HNSW graph traversal advantage (O(log n)) is offset by:\r\n- HNSW's JS-level cosine similarity calls during beam search\r\n- Cache-friendly sequential Float32Array scan in flat index\r\n- Pre-cached norms eliminating redundant norm computation\r\n\r\nHNSW graph construction only pays off above ~50k vectors where the O(log n) search savings exceed the O(n * efConstruction) build cost.\r\n\r\n### Why recall improved from 70% to 100%\r\n\r\nHNSW is an **approximate** nearest neighbor algorithm. With M=16 and efSearch=100, it misses ~30% of true nearest neighbors due to the greedy graph traversal. The flat index computes exact distances against all candidates.\r\n\r\n## Files Changed\r\n\r\n- `v3/src/kernel/unified-memory-hnsw.ts` — Added `RuvectorFlatIndex` class with pre-cached norms\r\n- `v3/src/kernel/unified-memory.ts` — Swapped `InMemoryHNSWIndex` to `RuvectorFlatIndex`, optimized `bufferToFloatArray`\r\n- `v3/scripts/benchmark-hnsw-loading.ts` — Benchmark script (6 implementations compared)\r\n\r\n## Reproducing\r\n\r\n```bash\r\nnpm run build\r\nnpx tsx v3/scripts/benchmark-hnsw-loading.ts\r\n```\r\n"
     },
     {
-      "path": "docs/ci-measured-quality-gate.md",
-      "sha": "72e31bf47666296ca969b98600aaa16e5fd5919e",
-      "bucket": "eval",
-      "source_content_sha256": "5741b2fb15a38bf25515d7785c393b7b69f1c4f4810986aa35bd7e30abb2599c",
-      "content_sha256": "5741b2fb15a38bf25515d7785c393b7b69f1c4f4810986aa35bd7e30abb2599c",
-      "redaction_applied": false,
-      "redaction_reasons": [],
-      "content": "# Measured quality gates in CI\n\n`aqe ci run --phase quality-gate` evaluates the same seven timestamped evidence\nrecords and shared thresholds as `aqe quality --gate` and MCP\n`quality_assess({ runGate: true })`. It does not call a separate domain\n`evaluate()` API or derive approval from a static score.\n\nAll seven records must be present, valid, and no more than 24 hours old. Missing,\npartial, malformed, future-dated, or stale evidence fails the phase. Failed\nchecks retain their measured values and thresholds in the reports. CI uses\nexit 0 for a passing pipeline and 1 for a failing pipeline; the standalone\n`quality` command retains its separate near-threshold exit-2 convention, and\nexits 3 when evidence is insufficient (a metric is absent, stale or malformed,\nso the gate was not evaluated).\n\nWhen evidence is insufficient, every surface reports the same shape:\n`status`/`evidenceStatus` `insufficient-evidence`, `passed: false`,\n`gateEvaluated: false`, and `unmeasured` naming each unusable metric. MCP\n`quality_assess({ runGate: true })` returns this as `data` alongside\n`success: false` and the loader's error message; the CI phase artifact carries\nthe same fields.\n\n## Enforcement and partial runs\n\nWith enforcement enabled, at least one selected quality gate must run and every\nselected gate must pass. Filtering out the gate with `--phase`, disabling it,\nor stopping before it executes cannot report a passed gate.\n\nUse `--no-quality-gate` for an explicitly advisory run, including a partial\npipeline that does not select a gate. A gate that does run still evaluates the\nevidence and reports its actual result. A failed advisory gate produces a\npipeline warning and does not stop later phases. Failures in other phases\nstill fail the pipeline.\n\nJSON reports expose `qualityGatePassed` as the actual evaluation result,\n`qualityGateStatus` as `passed`, `failed`, or `not-run`, and\n`qualityGateEnforced` separately. Text and Markdown also distinguish “Not run”\nand advisory operation from a passed gate.\n\n## Artifacts and scope\n\n`quality-gate.json` contains the aggregate gate result and is reset to not-run\nbefore phase execution. Individual executed gates write\n`quality-gate-<phase-number>.json`, so a later passing gate cannot overwrite an\nearlier failure. A failed evidence load also writes a failed artifact, replacing\nany previous result for that phase number. The aggregate artifact and current\nrun's referenced phase artifacts are authoritative; unreferenced files from\nolder runs are historical.\n\nThis uses the canonical evidence contract and fixed shared thresholds. The\nlegacy CI `quality_gate.thresholds` fields do not configure that evaluator.\nIt does not change CI YAML parsing, the other CI phase implementations, or\nbind independent metric records to a common revision/run. Evidence production\nand those contracts remain separate work; running test generation alone does\nnot supply all seven required measurements.\n"
-    },
-    {
       "path": ".agentic-qe/workers/flaky-test-detector.json",
       "sha": "d81b45a9d268fc0d75ff47f5f25e6c64f9042769",
       "bucket": "agent",
@@ -250,6 +240,16 @@
       "content": "{\n  \"name\": \"routing-accuracy-monitor\",\n  \"enabled\": true,\n  \"interval\": 900000,\n  \"projectRoot\": \"/workspaces/agentic-qe\",\n  \"dataDir\": \"/workspaces/agentic-qe/.agentic-qe/data\",\n  \"createdAt\": \"2026-07-26T08:24:02.240Z\"\n}"
     },
     {
+      "path": "docs/policies/test-execution.md",
+      "sha": "b0e665deb9271befa6646bb365f27a5f089f26ff",
+      "bucket": "eval",
+      "source_content_sha256": "500def4dee4ca5c5ab77dba0f86eb6d0add9486607709545286fcfa69c798189",
+      "content_sha256": "500def4dee4ca5c5ab77dba0f86eb6d0add9486607709545286fcfa69c798189",
+      "redaction_applied": false,
+      "redaction_reasons": [],
+      "content": "# Test Execution Policy\n\n**ALWAYS run tests in batches to avoid memory overload in constrained environments (DevPod, Codespaces, etc.).**\n\n## Critical Requirements\n\nThis is a critical policy to prevent workspace crashes:\n- ❌ **NEVER** run all tests in parallel without memory constraints\n- ❌ **NEVER** use `npm test` without understanding memory impact\n- ❌ **NEVER** run `npm run test:integration-unsafe` (direct Jest execution)\n- ✅ **ALWAYS** use batched test scripts: `npm run test:unit`, `npm run test:integration`, `npm run test:agents`, etc.\n- ✅ **ALWAYS** run tests sequentially with `--runInBand` in memory-constrained environments\n- ✅ **ALWAYS** monitor memory usage before running large test suites\n- ✅ **INTEGRATION TESTS**: Always use `npm run test:integration` which runs `scripts/test-integration-batched.sh`\n\n## Examples of Correct Behavior\n\n- User: \"run all tests\" → Run batched: `npm run test:unit && npm run test:integration && npm run test:agents`\n- User: \"test everything\" → Use sequential batched execution with memory limits\n- User: \"run integration tests\" → Use `npm run test:integration` (runs batched script)\n- ❌ **BAD**: `npm test` (runs all 959 tests in parallel, causes OOM)\n- ❌ **BAD**: `npm run test:integration-unsafe` (loads 46 files, causes OOM)\n- ✅ **GOOD**: `npm run test:unit` then `npm run test:integration` (batched with memory limits)\n\n## Available Batched Test Scripts\n\nSee `package.json` for all available scripts:\n\n```bash\nnpm run test:unit              # Unit tests only (512MB limit)\nnpm run test:integration       # Integration tests BATCHED (scripts/test-integration-batched.sh)\nnpm run test:agents            # Agent tests (512MB limit)\nnpm run test:cli               # CLI tests (512MB limit)\nnpm run test:mcp               # MCP tests (512MB limit)\nnpm run test:performance       # Performance tests (1536MB limit)\nnpm run test:agentdb           # AgentDB tests (1024MB limit)\n```\n\n## Why Integration Tests Need Batching\n\n- **46 integration test files** (40 main + 6 phase2)\n- Each file creates Database instances, agents, FleetManagers\n- Running all 46 at once exceeds 768MB memory limit\n- `scripts/test-integration-batched.sh` runs in batches of 5 files with cleanup between batches\n- Phase2 tests run individually (heavier memory usage)\n\n## Background\n\nThis policy prevents workspace crashes that occurred in previous sessions due to running all tests simultaneously. The workspace has limited memory (typically 768MB-2GB in DevPod/Codespaces), and running 959 tests in parallel can exceed this limit.\n\n## Memory Profiling\n\nIf you need to check memory usage:\n\n```bash\n# Check available memory\nfree -h\n\n# Monitor memory during test execution\nwatch -n 1 free -h\n\n# Run tests with memory profiling\nNODE_OPTIONS=\"--max-old-space-size=512\" npm run test:unit\n```\n\n---\n\n**Related Policies:**\n- [Git Operations Policy](git-operations.md)\n- [Release Verification Policy](release-verification.md)\n\n**Related Scripts:**\n- `scripts/test-integration-batched.sh` - Batched integration test runner\n"
+    },
+    {
       "path": "tests/fixtures/parsers/UserService.java",
       "sha": "bc8962742d5d5293b772b9587f67266d332719e7",
       "bucket": "runtime",
@@ -268,16 +268,6 @@
       "redaction_applied": false,
       "redaction_reasons": [],
       "content": "import os\r\nfrom typing import List, Optional\r\n\r\nclass UserService:\r\n    def __init__(self, db: Database):\r\n        self.db = db\r\n\r\n    def get_user(self, user_id: int) -> Optional[User]:\r\n        return self.db.find(user_id)\r\n\r\n    async def create_user(self, name: str, email: str) -> User:\r\n        return await self.db.create(name=name, email=email)\r\n\r\ndef helper_function(items: List[str]) -> int:\r\n    return len(items)\r\n"
-    },
-    {
-      "path": "tests/fixtures/sample-project/package.json",
-      "sha": "262aefa0d7f3297d8e570666830a6b68eec672c2",
-      "bucket": "eval",
-      "source_content_sha256": "6914b5bc30cd78b6485423381bcdb656a9ee9b8200effd0637e6cfe0965108df",
-      "content_sha256": "6914b5bc30cd78b6485423381bcdb656a9ee9b8200effd0637e6cfe0965108df",
-      "redaction_applied": false,
-      "redaction_reasons": [],
-      "content": "{\r\n  \"name\": \"sample-project\",\r\n  \"version\": \"1.0.0\",\r\n  \"description\": \"Test fixture for metric collector tests\",\r\n  \"scripts\": {\r\n    \"test\": \"echo 'no tests configured'\"\r\n  }\r\n}\r\n"
     }
   ],
   "policy": {
@@ -285,5 +275,5 @@
     "max_file_bytes": 50000,
     "max_repo_bytes": 300000
   },
-  "generated_at": "2026-11-22T11:48:38.797276+00:00"
+  "generated_at": "2026-11-29T12:19:00.220262+00:00"
 }

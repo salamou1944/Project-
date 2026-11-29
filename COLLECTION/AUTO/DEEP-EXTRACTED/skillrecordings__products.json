@@ -1,7 +1,7 @@
 {
   "canonical_source": "github:skillrecordings/products",
   "repo": "skillrecordings/products",
-  "revision_sha": "7c5a002dabe674d6a5223386b2efcc4374117e73",
+  "revision_sha": "7fe46201bec3fcf9cc183ee5db02e4944735f457",
   "default_branch": "main",
   "license": "NOASSERTION",
   "description": "🎧  Skill Recordings products and core-libs",
@@ -12,10 +12,10 @@
     "react",
     "typescript"
   ],
-  "source_pushed_at": "2026-11-18T22:34:52Z",
+  "source_pushed_at": "2026-11-26T22:25:17Z",
   "source_updated_at": "2026-11-19T22:17:59Z",
   "stargazers_count": 396,
-  "size_kb": 275785,
+  "size_kb": 275858,
   "tree_truncated": false,
   "files": [
     {
@@ -83,6 +83,16 @@
       "redaction_applied": false,
       "redaction_reasons": [],
       "content": "import NextAuth, {DefaultSession} from 'next-auth'\n\ntype Resolve<T> = T extends Function ? T : {[K in keyof T]: T[K]}\n\ntype User = Resolve<\n  {\n    role?: string\n    purchases?: any[]\n  } & DefaultSession['user']\n>\n\ndeclare module 'next-auth' {\n  /**\n   * Returned by `useSession`, `getSession` and received as a prop on the\n   * `SessionProvider` React Context\n   */\n  interface Session {\n    user?: User\n  }\n}\n"
+    },
+    {
+      "path": "packages/skill-lesson/lib/upload-media-url.test.ts",
+      "sha": "875a9783d8fc4c81416d556294d574441feb55c7",
+      "bucket": "eval",
+      "source_content_sha256": "f8ac036b75b41b64518b1e0b9799c0dd14e7a4b0e154015e5e498451e9e76835",
+      "content_sha256": "f8ac036b75b41b64518b1e0b9799c0dd14e7a4b0e154015e5e498451e9e76835",
+      "redaction_applied": false,
+      "redaction_reasons": [],
+      "content": "import {\n  presignUploadGet,\n  redactPresignedUrls,\n  UPLOAD_GET_TTL_SECONDS,\n  uploadObjectFromUrl,\n} from './upload-media-url'\n\nconst env = {\n  AWS_VIDEO_UPLOAD_BUCKET: 'uploads-bucket',\n  AWS_VIDEO_UPLOAD_REGION: 'us-east-1',\n  AWS_VIDEO_UPLOAD_ACCESS_KEY_ID: 'test-access-key-id',\n  AWS_VIDEO_UPLOAD_SECRET_ACCESS_KEY: 'example-secret-not-real',\n}\nconst objectUrl =\n  'https://uploads-bucket.s3.us-east-1.amazonaws.com/partner-uploads/1b2c/clip.mp4'\n\ndescribe('uploadObjectFromUrl', () => {\n  test('reads a virtual-hosted object URL in the upload folder', () => {\n    expect(uploadObjectFromUrl(objectUrl, env)).toEqual({\n      bucket: 'uploads-bucket',\n      region: 'us-east-1',\n      key: 'partner-uploads/1b2c/clip.mp4',\n    })\n  })\n\n  test('reads a path-style object URL and decodes the key', () => {\n    expect(\n      uploadObjectFromUrl(\n        'https://s3.us-east-1.amazonaws.com/uploads-bucket/partner-uploads/x/My%20Clip.mp4',\n        env,\n      )?.key,\n    ).toBe('partner-uploads/x/My Clip.mp4')\n  })\n\n  test.each([\n    [\n      'another bucket',\n      'https://other.s3.us-east-1.amazonaws.com/partner-uploads/a.mp4',\n    ],\n    [\n      'another folder',\n      'https://uploads-bucket.s3.us-east-1.amazonaws.com/private/a.mp4',\n    ],\n    ['an already signed URL', `${objectUrl}?X-Amz-Signature=abc`],\n    ['plain http', objectUrl.replace('https:', 'http:')],\n    [\n      'a parent segment',\n      'https://uploads-bucket.s3.us-east-1.amazonaws.com/partner-uploads/../private/a.mp4',\n    ],\n    [\n      'credentials in the URL',\n      'https://u:p@uploads-bucket.s3.us-east-1.amazonaws.com/partner-uploads/a.mp4',\n    ],\n    ['a Mux rendition', 'https://stream.mux.com/pb/low.mp4?download=v1'],\n    ['not a URL', 'partner-uploads/a.mp4'],\n  ])('ignores %s', (_label, url) => {\n    expect(uploadObjectFromUrl(url, env)).toBeNull()\n  })\n\n  test('ignores everything when the upload bucket is not configured', () => {\n    expect(uploadObjectFromUrl(objectUrl, {})).toBeNull()\n  })\n})\n\ndescribe('presignUploadGet', () => {\n  test('signs a GET for an upload object with a short expiry', async () => {\n    const signed = await presignUploadGet(objectUrl, {env})\n    const url = new URL(signed)\n    expect(url.origin + url.pathname).toBe(objectUrl)\n    expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/)\n    expect(url.searchParams.get('X-Amz-Expires')).toBe(\n      String(UPLOAD_GET_TTL_SECONDS),\n    )\n    expect(signed).not.toContain(env.AWS_VIDEO_UPLOAD_SECRET_ACCESS_KEY)\n  })\n\n  test('honours a longer TTL when asked', async () => {\n    const signed = await presignUploadGet(objectUrl, {env, ttlSeconds: 86400})\n    expect(new URL(signed).searchParams.get('X-Amz-Expires')).toBe('86400')\n  })\n\n  test('returns any other URL unchanged without signing', async () => {\n    const sign = jest.fn()\n    const mux = 'https://stream.mux.com/pb/low.mp4'\n    expect(await presignUploadGet(mux, {env, sign})).toBe(mux)\n    expect(sign).not.toHaveBeenCalled()\n  })\n\n  test('warns when an upload-bucket S3 URL goes out unsigned', async () => {\n    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})\n    expect(await presignUploadGet(objectUrl, {env: {}})).toBe(objectUrl)\n    expect(warn).toHaveBeenCalledWith(\n      'video-upload.presign-skipped',\n      expect.objectContaining({\n        reason: 'upload bucket or region not configured',\n      }),\n    )\n    warn.mockRestore()\n  })\n\n  test('names malformed percent-encoding', async () => {\n    await expect(\n      presignUploadGet(\n        'https://uploads-bucket.s3.us-east-1.amazonaws.com/partner-uploads/%E0%A4%A.mp4',\n        {env},\n      ),\n    ).rejects.toThrow(/malformed percent-encoding/)\n  })\n\n  test('refuses to sign without the upload credentials', async () => {\n    await expect(\n      presignUploadGet(objectUrl, {\n        env: {...env, AWS_VIDEO_UPLOAD_SECRET_ACCESS_KEY: ''},\n      }),\n    ).rejects.toThrow(/AWS_VIDEO_UPLOAD_SECRET_ACCESS_KEY/)\n  })\n})\n\ndescribe('redactPresignedUrls', () => {\n  test('strips raw presigned queries from nested strings', () => {\n    const signed = `${objectUrl}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=test%2F&X-Amz-Signature=abc123`\n    const out = redactPresignedUrls({\n      err: `could not fetch ${signed}.`,\n      nested: [{url: signed}],\n      request_id: 'req-1',\n    })\n    expect(JSON.stringify(out)).not.toMatch(/X-Amz-(Signature|Credential)/)\n    expect(out.request_id).toBe('req-1')\n  })\n\n  test('strips an URL-encoded presigned URL inside another query string', () => {\n    const inner = `${objectUrl}?X-Amz-Credential=test%2F&X-Amz-Signature=abc`\n    const order = `https://transcriber.example/order?sku=BULK2&url=${encodeURIComponent(\n      inner,\n    )}&test=1`\n    const out = redactPresignedUrls(order)\n    expect(out).not.toMatch(/X-Amz-(Signature|Credential)/)\n    expect(out).toContain('sku=BULK2')\n    expect(out).toContain('&test=1')\n  })\n})\n"
     },
     {
       "path": "apps/epic-web/docs/decisions/README.md",
@@ -279,16 +289,6 @@
       "redaction_applied": false,
       "redaction_reasons": [],
       "content": "/**\n * @type {import('eslint').Linter.Config}\n */\nmodule.exports = {\n  extends: ['prettier', 'next/core-web-vitals'],\n  ignorePatterns: ['node_modules', 'dist'],\n  rules: {\n    '@next/next/no-html-link-for-pages': 'off',\n    'react/jsx-key': 'off',\n    'react/react-in-jsx-scope': 'off',\n    'react/display-name': 'off',\n    'react/no-unescaped-entities': 'off',\n    '@next/next/no-assign-module-variable': 'off',\n  },\n  parserOptions: {\n    babelOptions: {\n      presets: [require.resolve('next/babel')],\n    },\n  },\n}\n"
-    },
-    {
-      "path": "packages/skill-lesson/index.tsx",
-      "sha": "1cb5a173bb66e978bbfd7e99e71cca35024e28e9",
-      "bucket": "agent",
-      "source_content_sha256": "5d8cafb85759269858d6279b83e6074111aa25ae1e21ac6a50d121bbe260df0e",
-      "content_sha256": "5d8cafb85759269858d6279b83e6074111aa25ae1e21ac6a50d121bbe260df0e",
-      "redaction_applied": false,
-      "redaction_reasons": [],
-      "content": "export * from './utils/ability'\nexport * from './utils/build-stripe-checkout-path'\nexport * from './trpc/routers/_skill-lesson-router'\nexport * from './trpc/trpc-context'\nexport * from './trpc/trpc.server'\nexport * from './inngest/events'\n"
     },
     {
       "path": "apps/epic-web/test/server.js",
@@ -622,5 +622,5 @@
     "max_file_bytes": 50000,
     "max_repo_bytes": 300000
   },
-  "generated_at": "2026-11-22T11:49:11.886372+00:00"
+  "generated_at": "2026-11-29T12:19:24.461004+00:00"
 }
