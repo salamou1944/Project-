@@ -1,7 +1,7 @@
 {
   "canonical_source": "github:openbao/openbao",
   "repo": "openbao/openbao",
-  "revision_sha": "cd3e10aac8b6ceb5bd0e2309b6149328f9aea22a",
+  "revision_sha": "46655ee5f5c1fc0f3a0a04097e6aafb0c4f0c27d",
   "default_branch": "main",
   "license": "MPL-2.0",
   "description": "OpenBao is a software solution to manage, store, and distribute sensitive data including secrets, certificates, and keys.",
@@ -10,10 +10,10 @@
     "secret-management",
     "security"
   ],
-  "source_pushed_at": "2026-11-26T18:21:16Z",
-  "source_updated_at": "2026-11-29T10:19:17Z",
-  "stargazers_count": 9311,
-  "size_kb": 322346,
+  "source_pushed_at": "2026-12-04T15:33:35Z",
+  "source_updated_at": "2026-12-06T09:46:28Z",
+  "stargazers_count": 9484,
+  "size_kb": 322416,
   "tree_truncated": false,
   "files": [
     {
@@ -347,13 +347,13 @@
     },
     {
       "path": "internal/command/server/test-fixtures/storage-listener-config.json",
-      "sha": "cbb7675eccb8ccec97d6cc5429e5f3e5e101d92c",
+      "sha": "57b2714ebc652d8d3e451df9dba7ac5ab8f2b766",
       "bucket": "data",
-      "source_content_sha256": "512d67f1a8f4c127ee005884aaa194bcab1b5fdf79af4d745f2fee44766586c8",
-      "content_sha256": "512d67f1a8f4c127ee005884aaa194bcab1b5fdf79af4d745f2fee44766586c8",
+      "source_content_sha256": "bbb09f788e58fbebd99f984b00e7e862f13ed770b017b297f439c4428962fe61",
+      "content_sha256": "bbb09f788e58fbebd99f984b00e7e862f13ed770b017b297f439c4428962fe61",
       "redaction_applied": false,
       "redaction_reasons": [],
-      "content": "{\n    \"api_addr\": \"https://localhost:8200\",\n    \"default_lease_ttl\": \"6h\",\n    \"listener\": {\n        \"tcp\": {\n            \"address\": \"0.0.0.0:8200\"\n        }\n    },\n    \"log_level\": \"info\",\n    \"storage\": {\n        \"consul\": {\n            \"address\": \"127.0.0.1:8500\"\n        }\n    },\n    \"ui\": true\n}\n"
+      "content": "{\n    \"api_addr\": \"https://localhost:8200\",\n    \"default_lease_ttl\": \"6h\",\n    \"listener\": {\n        \"tcp\": {\n            \"address\": \"0.0.0.0:8200\"\n        }\n    },\n    \"log_level\": \"info\",\n    \"storage\": {\n        \"raft\": {\n            \"address\": \"127.0.0.1:8500\"\n        }\n    },\n    \"ui\": true\n}\n"
     },
     {
       "path": "internal/vault/external_tests/api/index_test.go",
@@ -440,34 +440,38 @@
       "content": "// Copyright (c) HashiCorp, Inc.\n// SPDX-License-Identifier: MPL-2.0\n\npackage kubernetes\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"fmt\"\n\t\"io\"\n\t\"net/http\"\n\t\"os\"\n\t\"strings\"\n\n\thclog \"github.com/hashicorp/go-hclog\"\n\t\"github.com/openbao/openbao/api/v2\"\n\t\"github.com/openbao/openbao/v2/internal/command/agentproxyshared/auth\"\n)\n\nconst (\n\tserviceAccountFile = \"/var/run/secrets/kubernetes.io/serviceaccount/token\"\n)\n\ntype kubernetesMethod struct {\n\tlogger    hclog.Logger\n\tmountPath string\n\n\trole string\n\n\t// tokenPath is an optional path to a projected service account token inside\n\t// the pod, for use instead of the default service account token.\n\ttokenPath string\n\n\t// jwtData is a ReadCloser used to inject a ReadCloser for mocking tests.\n\tjwtData io.ReadCloser\n}\n\n// NewKubernetesAuthMethod reads the user configuration and returns a configured\n// AuthMethod\nfunc NewKubernetesAuthMethod(conf *auth.AuthConfig) (auth.AuthMethod, error) {\n\tif conf == nil {\n\t\treturn nil, errors.New(\"empty config\")\n\t}\n\tif conf.Config == nil {\n\t\treturn nil, errors.New(\"empty config data\")\n\t}\n\n\tk := &kubernetesMethod{\n\t\tlogger:    conf.Logger,\n\t\tmountPath: conf.MountPath,\n\t}\n\n\troleRaw, ok := conf.Config[\"role\"]\n\tif !ok {\n\t\treturn nil, errors.New(\"missing 'role' value\")\n\t}\n\tk.role, ok = roleRaw.(string)\n\tif !ok {\n\t\treturn nil, errors.New(\"could not convert 'role' config value to string\")\n\t}\n\n\ttokenPathRaw, ok := conf.Config[\"token_path\"]\n\tif ok {\n\t\tk.tokenPath, ok = tokenPathRaw.(string)\n\t\tif !ok {\n\t\t\treturn nil, errors.New(\"could not convert 'token_path' config value to string\")\n\t\t}\n\t}\n\n\tif k.role == \"\" {\n\t\treturn nil, errors.New(\"'role' value is empty\")\n\t}\n\n\treturn k, nil\n}\n\nfunc (k *kubernetesMethod) Authenticate(ctx context.Context, client *api.Client) (string, http.Header, map[string]any, error) {\n\tk.logger.Trace(\"beginning authentication\")\n\n\tjwtString, err := k.readJWT()\n\tif err != nil {\n\t\treturn \"\", nil, nil, fmt.Errorf(\"error reading JWT with Kubernetes Auth: %w\", err)\n\t}\n\n\treturn fmt.Sprintf(\"%s/login\", k.mountPath), nil, map[string]any{\n\t\t\"role\": k.role,\n\t\t\"jwt\":  jwtString,\n\t}, nil\n}\n\nfunc (k *kubernetesMethod) NewCreds() chan struct{} {\n\treturn nil\n}\n\nfunc (k *kubernetesMethod) CredSuccess() {\n}\n\nfunc (k *kubernetesMethod) Shutdown() {\n}\n\n// readJWT reads the JWT data for the Agent to submit to Vault. The default is\n// to read the JWT from the default service account location, defined by the\n// constant serviceAccountFile. In normal use k.jwtData is nil at invocation and\n// the method falls back to reading the token path with os.Open, opening a file\n// from either the default location or from the token_path path specified in\n// configuration.\nfunc (k *kubernetesMethod) readJWT() (jwt string, err error) {\n\t// load configured token path if set, default to serviceAccountFile\n\ttokenFilePath := serviceAccountFile\n\tif k.tokenPath != \"\" {\n\t\ttokenFilePath = k.tokenPath\n\t}\n\n\tdata := k.jwtData\n\t// k.jwtData should only be non-nil in tests\n\tif data == nil {\n\t\tf, err := os.Open(tokenFilePath)\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n\t\tdata = f\n\t}\n\tdefer func() {\n\t\terr = errors.Join(err, data.Close())\n\t}()\n\n\tcontentBytes, err := io.ReadAll(data)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\n\treturn strings.TrimSpace(string(contentBytes)), nil\n}\n"
     },
     {
-      "path": "internal/command/server/test-fixtures/config_bad_https_storage.hcl",
-      "sha": "2cadf039def3debf09a43d466961fef920793e5b",
+      "path": "internal/vault/diagnose/test-fixtures/ecdsa.crt",
+      "sha": "816f23191eb9e6eb1bc0cb4534f6c3ca5d61758e",
       "bucket": "data",
-      "source_content_sha256": "c3c219b63b589df4016af249ff998aa09f7487386a16bea7ca67d9a0cd2b2b8f",
-      "content_sha256": "c3c219b63b589df4016af249ff998aa09f7487386a16bea7ca67d9a0cd2b2b8f",
+      "source_content_sha256": "3c88a3d16acb80b529a07e5fc63e1c0db1f7f57bdaacbb16886c11433a943039",
+      "content_sha256": "3c88a3d16acb80b529a07e5fc63e1c0db1f7f57bdaacbb16886c11433a943039",
       "redaction_applied": false,
       "redaction_reasons": [],
-      "content": "# Copyright (c) HashiCorp, Inc.\n# SPDX-License-Identifier: MPL-2.0\n\ndisable_cache = true\n\nui = true\n\nlistener \"tcp\" {\n    address = \"127.0.0.1:1027\"\n    tls_disable = true\n}\n\nbackend \"consul\" {\n    address = \"127.0.0.1:8500\"\n    foo = \"bar\"\n    advertise_addr = \"foo\"\n    scheme = \"https\"\n    tls_cert_file = \"./../vault/diagnose/test-fixtures/expiredcert.pem\"\n    tls_key_file = \"./../vault/diagnose/test-fixtures/expiredprivatekey.pem\"\n}\n\nha_backend \"consul\" {\n    address = \"127.0.0.1:8500\"\n    bar = \"baz\"\n    advertise_addr = \"https://127.0.0.1:8500\"\n    disable_clustering = \"true\"\n}\n\nservice_registration \"consul\" {\n    foo = \"bar\"\n}\n\ntelemetry {\n    statsd_address = \"bar\"\n    usage_gauge_period = \"5m\"\n    maximum_gauge_cardinality = 100\n\n    statsite_address = \"foo\"\n    dogstatsd_addr = \"127.0.0.1:7254\"\n    dogstatsd_tags = [\"tag_1:val_1\", \"tag_2:val_2\"]\n    metrics_prefix = \"myprefix\"\n}\n\nsentinel {\n    additional_enabled_modules = []\n}\n\nmax_lease_ttl = \"10h\"\ndefault_lease_ttl = \"10h\"\ncluster_name = \"testcluster\"\npid_file = \"./pidfile\"\nraw_storage_endpoint = true\ndisable_sealwrap = true\ndisable_printable_check = true\n"
+      "content": "-----BEGIN CERTIFICATE-----\nMIICSTCCAdACFEjzHOj+v+Do1IeND8+HQQpWDtcNMAoGCCqGSM49BAMCMIGHMQsw\nCQYDVQQGEwJVUzELMAkGA1UECAwCQ0ExCzAJBgNVBAcMAlBIMRIwEAYDVQQKDAlI\nYXNoaWNvcnAxDjAMBgNVBAsMBVZhdWx0MRgwFgYDVQQDDA9lY2RzYS52YXVsdC5j\nb20xIDAeBgkqhkiG9w0BCQEWEXJveUBoYXNoaWNvcnAuY29tMCAXDTIzMDMzMDE4\nMDE0MVoYDzIwNzMwMzE3MTgwMTQxWjCBhzELMAkGA1UEBhMCVVMxCzAJBgNVBAgM\nAkNBMQswCQYDVQQHDAJQSDESMBAGA1UECgwJSGFzaGljb3JwMQ4wDAYDVQQLDAVW\nYXVsdDEYMBYGA1UEAwwPZWNkc2EudmF1bHQuY29tMSAwHgYJKoZIhvcNAQkBFhFy\nb3lAaGFzaGljb3JwLmNvbTB2MBAGByqGSM49AgEGBSuBBAAiA2IABEB6/cKO/C1X\ndsv6VPxGZEPiQ1Qz1dq5kSGDGg0qwaSsqSbIju6fr3O5ogmTv5V53gGYhccF+RQx\npQSFEkJxppB5aSmNHIT+qIDSpJ6AowRYBRtEat8GAIB4P+nSekjZRjAKBggqhkjO\nPQQDAgNnADBkAjBpUEBCoOFTDAKvnmNORxnQidtV0niSbS3Kn3BA2Kl/pZ9yiXZy\no+PBIcQfR3gXBvICMC8JVQzPMyoPPaAMqZmFnFn2God2CekEjRJRHdZFptey4ozX\nq9s+Rj3XNfdr8KUmPQ==\n-----END CERTIFICATE-----\n"
     },
     {
-      "path": "internal/command/server/test-fixtures/config_diagnose_hastorage_bad_https.hcl",
-      "sha": "6bb8ecb7173a485a2b7e91fb222bcc77520473a4",
+      "path": "internal/vault/diagnose/test-fixtures/ecdsa.key",
+      "sha": "b9552a91e6b7b8685496292d185940138d58b7c3",
       "bucket": "data",
-      "source_content_sha256": "b405e79585ca9db144c16223da083e28aa6838818e796adcb8379ba3563d2910",
-      "content_sha256": "b405e79585ca9db144c16223da083e28aa6838818e796adcb8379ba3563d2910",
-      "redaction_applied": false,
-      "redaction_reasons": [],
-      "content": "# Copyright (c) HashiCorp, Inc.\n# SPDX-License-Identifier: MPL-2.0\n\ndisable_cache = true\n\nui = true\n\nlistener \"tcp\" {\n    address = \"127.0.0.1:1028\"\n    tls_disable = true\n}\n\nbackend \"consul\" {\n    foo = \"bar\"\n    advertise_addr = \"foo\"\n    address = \"http://remoteconsulserverIP:1028\"\n}\n\nha_backend \"consul\" {\n    bar = \"baz\"\n    address = \"https://remoteconsulserverIP:1028\"\n    advertise_addr = \"snafu\"\n    disable_clustering = \"true\"\n    scheme = \"https\"\n    tls_cert_file = \"./../vault/diagnose/test-fixtures/expiredcert.pem\"\n    tls_key_file = \"./../vault/diagnose/test-fixtures/expiredprivatekey.pem\"\n}\n\nservice_registration \"consul\" {\n    foo = \"bar\"\n    address = \"127.0.0.1:1028\"\n\n}\n\ntelemetry {\n    statsd_address = \"bar\"\n    usage_gauge_period = \"5m\"\n    maximum_gauge_cardinality = 100\n\n    statsite_address = \"foo\"\n    dogstatsd_addr = \"127.0.0.1:7254\"\n    dogstatsd_tags = [\"tag_1:val_1\", \"tag_2:val_2\"]\n    metrics_prefix = \"myprefix\"\n}\n\nsentinel {\n    additional_enabled_modules = []\n}\n\nmax_lease_ttl = \"10h\"\ndefault_lease_ttl = \"10h\"\ncluster_name = \"testcluster\"\npid_file = \"./pidfile\"\nraw_storage_endpoint = true\ndisable_sealwrap = true\ndisable_printable_check = true\n"
+      "source_content_sha256": "aff42ddc4d1ca50bb51d379fed12f347433eb0cec6c59088336af090ca5aa0ed",
+      "content_sha256": "2508ea86ac50f3f0971aeba98c0c7446221f1cd1ca82cfea3fd08cc421f5c61c",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "sensitive_path"
+      ],
+      "content": "[REDACTED: sensitive source path; original source hash/path/revision retained]"
     },
     {
-      "path": "internal/command/server/test-fixtures/diagnose_ok_storage_direct_access.hcl",
-      "sha": "818072e418447a2f9291329e311cd82359b8ff00",
-      "bucket": "runtime",
-      "source_content_sha256": "610ba5ca5b9140ccf6f23a59f245d4fe852e6acb0ea57b9ea56c0cda53ce4576",
-      "content_sha256": "610ba5ca5b9140ccf6f23a59f245d4fe852e6acb0ea57b9ea56c0cda53ce4576",
-      "redaction_applied": false,
-      "redaction_reasons": [],
-      "content": "# Copyright (c) HashiCorp, Inc.\n# SPDX-License-Identifier: MPL-2.0\n\ndisable_cache = true\n\nui = true\n\nlistener \"tcp\" {\n    address = \"127.0.0.1:1024\"\n    tls_disable = true\n}\n\nbackend \"consul\" {\n    address = \"consulserver:8500\"\n    foo = \"bar\"\n    advertise_addr = \"foo\"\n}\n\nha_backend \"consul\" {\n    address = \"127.0.0.1:1024\"\n    bar = \"baz\"\n    advertise_addr = \"https://127.0.0.1:8500\"\n    disable_clustering = \"true\"\n}\n\nservice_registration \"consul\" {\n    address = \"127.0.0.1:8500\"\n    foo = \"bar\"\n}"
+      "path": "internal/vault/diagnose/test-fixtures/intermediateCert.pem",
+      "sha": "024baaa605a6d4ec1b961459551f1f44e237c76e",
+      "bucket": "data",
+      "source_content_sha256": "6d345dc9ce84556f5b6218b4a8c91f9acec81c67dbab1e787a92b9227b7b7f55",
+      "content_sha256": "2508ea86ac50f3f0971aeba98c0c7446221f1cd1ca82cfea3fd08cc421f5c61c",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "sensitive_path"
+      ],
+      "content": "[REDACTED: sensitive source path; original source hash/path/revision retained]"
     },
     {
       "path": "website/content/docs/platform/k8s/helm/examples/index.mdx",
@@ -627,5 +631,5 @@
     "max_file_bytes": 50000,
     "max_repo_bytes": 300000
   },
-  "generated_at": "2026-11-29T12:19:24.809222+00:00"
+  "generated_at": "2026-12-06T12:20:28.156400+00:00"
 }
