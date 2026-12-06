@@ -1,0 +1,195 @@
+{
+  "canonical_source": "github:dokku/dokku-orb",
+  "repo": "dokku/dokku-orb",
+  "revision_sha": "0cfe6f1c9eb0046dfbd591fc9770c85d3a9920b8",
+  "default_branch": "main",
+  "pushed_at": "2026-12-04T22:39:45Z",
+  "repo_updated_at": "2026-12-04T20:25:50Z",
+  "license": "MIT",
+  "topics": [
+    "circleci",
+    "continuous-deployment",
+    "deployment",
+    "docker",
+    "dokku",
+    "orb"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": ".circleci/test-deploy.yml",
+      "sha": null,
+      "content_sha256": "f9e2d09ba2f67ffbf6610d6cb1d7fb2f3d648cee187da0e75fafe1329458a515",
+      "score": 165,
+      "content": "---\nversion: 2.1\norbs:\n  dokku: dokku/dokku@dev:<<pipeline.git.revision>>\n  orb-tools: circleci/orb-tools@11.1\n\nfilters: &filters\n  tags:\n    only: /.*/\n\njobs:\n  # Create a job to test the commands of your orbs.\n  # You may want to add additional validation steps to ensure the commands are working as expected.\n  command-tests:\n    docker:\n      - image: dokku/ci-docker-image:0.7.0\n    environment:\n      SSH_HOST_KEY: &ssh-host-key tailscale.dokku.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID9RZ9EcErnio30pSnfRNAVCRmfLRDfBQzyHyWE+hPBb\n      TS_CLIENT_ID: TcCoCa9fyF31CNTRL-kxkyQngdb411CNTRL\n    steps:\n      - checkout\n      - add_ssh_keys:\n          fingerprints:\n            - \"$SSH_KEY_FINGERPRINT\"\n      - run:\n          name: Connect to tailscale\n          command: .circleci/scripts/connect-tailscale.sh\n      - dokku/deploy:\n          git-push-flags: --force\n          git-remote-url: ssh://dokku@tailscale.dokku.com:22/ci-orb-test\n          ssh-host-key: *ssh-host-key\n\nworkflows:\n  test-deploy:\n    jobs:\n      # Make sure to include \"filters: *filters\" in every test job you want to run as part of your deployment.\n      - command-tests:\n          filters: *filters\n      - orb-tools/pack:\n          filters: *filters\n      - orb-tools/publish:\n          orb-name: dokku/dokku\n          vcs-type: << pipeline.project.type >>\n          pub-type: production\n          requires:\n            - orb-tools/pack\n            - command-tests\n          context: cci-api-key\n          filters:\n            branches:\n              ignore: /.*/\n            tags:\n              only: /^v[0-9]+\\.[0-9]+\\.[0-9]+$/\n"
+    },
+    {
+      "path": "src/examples/specify-ssh-host-key.yaml",
+      "sha": null,
+      "content_sha256": "77b443eadc8c975043a5a46cd3de289dfb400394365c7547a677734d3c9e32e5",
+      "score": 163,
+      "content": "---\ndescription: >\n  By default, this action will scan the host for it's SSH host key and use that\n  value directly. This may not be desirable for security compliance reasons.\n\n  The `SSH_HOST_KEY` value can be retrieved by calling\n  `ssh-keyscan -t rsa $HOST`, where `$HOST` is the Dokku server's hostname.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - dokku/deploy:\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n            # specify an alternative ssh host key\n            ssh-host-key: $SOME_SSH_HOST_KEY\n"
+    },
+    {
+      "path": ".github/workflows/lint.yml",
+      "sha": null,
+      "content_sha256": "9cee3d890a2a59b33644f22e487fb131b23b39e0402a537c9df313e7c35be999",
+      "score": 126,
+      "content": "---\nname: 'lint'\n\n# yamllint disable-line rule:truthy\non:\n  pull_request:\n    branches:\n      - '*'\n  push:\n    branches:\n      - 'main'\n\njobs:\n  markdown-lint:\n    name: markdown-lint\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Clone\n        uses: actions/checkout@v2\n      - name: Run markdown-lint\n        uses: avto-dev/markdown-lint@04d43ee9191307b50935a753da3b775ab695eceb\n        # v1.5.0 => 04d43ee9191307b50935a753da3b775ab695eceb\n        with:\n          config: '.github/linters/.markdown-lint.yml'\n          args: './README.md'\n\n  shellcheck:\n    name: shellcheck\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Clone\n        uses: actions/checkout@v2\n      - name: Run shellcheck\n        uses: ludeeus/action-shellcheck@94e0aab03ca135d11a35e5bfc14e6746dc56e7e9\n        # 1.1.0 => 94e0aab03ca135d11a35e5bfc14e6746dc56e7e9\n        env:\n          SHELLCHECK_OPTS: -s bash\n  shfmt:\n    name: shfmt\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Clone\n        uses: actions/checkout@v2\n      - name: Run shfmt\n        uses: luizm/action-sh-checker@7f44869033b40ee4ffe7dc76c87a1bc66e3d025a\n        # v0.3.0 => 7f44869033b40ee4ffe7dc76c87a1bc66e3d025a\n        env:\n          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}\n          SHFMT_OPTS: -l -d -i 2\n        with:\n          sh_checker_shellcheck_disable: true\n          sh_checker_comment: true\n\n  yamllint:\n    name: yamllint\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Clone\n        uses: actions/checkout@v2\n      - name: Run yamllint\n        uses: ibiqlik/action-yamllint@c19bd0523a9011c3a3960fe6640a0882b59af15d\n        # v3.0.2 => c19bd0523a9011c3a3960fe6640a0882b59af15d\n        with:\n          config_file: '.github/linters/.yamllint.yml'\n"
+    },
+    {
+      "path": ".circleci/config.yml",
+      "sha": null,
+      "content_sha256": "39c7a646c8fda6ff8cbbfc791cabd11eb0a93a9157d6f87c8bb1dc7abdf6a7ab",
+      "score": 105,
+      "content": "---\nversion: 2.1\nsetup: true\norbs:\n  orb-tools: circleci/orb-tools@11.1\n  shellcheck: circleci/shellcheck@3.1\n\nfilters: &filters\n  tags:\n    only: /.*/\n\nworkflows:\n  lint-pack:\n    jobs:\n      - orb-tools/lint:\n          filters: *filters\n      - orb-tools/pack:\n          filters: *filters\n      - orb-tools/review:\n          filters: *filters\n      - shellcheck/check:\n          filters: *filters\n      - orb-tools/publish:\n          orb-name: dokku/dokku\n          vcs-type: << pipeline.project.type >>\n          requires:\n            [orb-tools/lint, orb-tools/review, orb-tools/pack, shellcheck/check]\n          # Use a context to hold your publishing token.\n          context: cci-api-key\n          filters: *filters\n      # Triggers the next workflow in the Orb Development Kit.\n      - orb-tools/continue:\n          pipeline-number: << pipeline.number >>\n          vcs-type: << pipeline.project.type >>\n          requires: [orb-tools/publish]\n          filters: *filters\n"
+    },
+    {
+      "path": "src/commands/deploy.yml",
+      "sha": null,
+      "content_sha256": "0b1debfd22afdcdca0a1fc902d5d395b1319cefd09f4d6d8dd19ab610c2ce73f",
+      "score": 103,
+      "content": "---\ndescription: >\n  This command deploys to a dokku instance via git push.\n\nparameters:\n  branch:\n    description: \"The branch to deploy when pushing to Dokku (default: master)\"\n    default: \"master\"\n    type: string\n  ci-branch-name:\n    description: \"The command to run for the action (default: detected from GITHUB_REF)\"\n    default: \"\"\n    type: string\n  ci-commit:\n    description: \"The commit sha that will be pushed (default: detected from GITHUB_SHA)\"\n    default: \"\"\n    type: string\n  command:\n    description: \"The command to run for the action (default: deploy)\"\n    default: \"deploy\"\n    type: string\n  deploy-docker-image:\n    description: \"A docker image to deploy via `git:from-image`\"\n    default: \"\"\n    type: string\n  deploy-user-name:\n    description: \"A username to use when deploying a docker image\"\n    default: \"\"\n    type: string\n  deploy-user-email:\n    description: \"The email to use when deploying a docker image\"\n    default: \"\"\n    type: string\n  git-push-flags:\n    description: \"A string containing a set of flags to set on push\"\n    default: \"\"\n    type: string\n  git-remote-url:\n    description: \"The dokku app's git repository url (in SSH format)\"\n    type: string\n  review-app-name:\n    description: \"The name of the review app to create or destroy\"\n    default: \"\"\n    type: string\n  ssh-host-key:\n    description: \"The results of running `ssh-keyscan -t rsa $HOST`\"\n    default: \"\"\n    type: string\n  trace:\n    description: \"Allows users to debug what the action is performing by enabling shell trace mode\"\n    default: \"\"\n    type: string\n\nsteps:\n  - run:\n      name: Deploy to dokku\n      command: <<include(scripts/deploy)>>\n      environment:\n        BRANCH: << parameters.branch >>\n        CI_BRANCH_NAME: << parameters.ci-branch-name >>\n        CI_COMMIT: << parameters.ci-commit >>\n        COMMAND: << parameters.command >>\n        DEPLOY_DOCKER_IMAGE: << parameters.deploy-docker-image >>\n        DEPLOY_USER_NAME: << parameters.deploy-user-name >>\n        DEPLOY_USER_EMAIL: << parameters.deploy-user-email >>\n        GIT_PUSH_FLAGS: << parameters.git-push-flags >>\n        GIT_REMOTE_URL: << parameters.git-remote-url >>\n        REVIEW_APP_NAME: << parameters.review-app-name >>\n        SSH_HOST_KEY: << parameters.ssh-host-key >>\n        TRACE: << parameters.trace >>\n  - run:\n      name: Unlock Dokku app for deploys\n      when: always\n      command: <<include(scripts/unlock)>>\n      environment:\n        GIT_REMOTE_URL: << parameters.git-remote-url >>\n        REVIEW_APP_NAME: << parameters.review-app-name >>\n        TRACE: << parameters.trace >>\n"
+    },
+    {
+      "path": "src/examples/custom-deploy-branch.yml",
+      "sha": null,
+      "content_sha256": "c96e961fb90a02ecef105af18061fd2b8cb1f0210456ffc9cf3c3f781afca933",
+      "score": 103,
+      "content": "---\ndescription: >\n  Certain Dokku installations may use custom deploy branches other than\n  `master`. In the following example, we push to the `develop` branch.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - dokku/deploy:\n            # specify the `main` branch as the remote branch to push to\n            branch: main\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n"
+    },
+    {
+      "path": "src/examples/build-and-deploy.yaml",
+      "sha": null,
+      "content_sha256": "2fc5949de54a8be84271d791745d8b50fc493c2b8dca7abd1c468e0a7c3f3f34",
+      "score": 103,
+      "content": "---\ndescription: >\n  Builds a docker image in CI, pushes the image to the remote Docker Hub\n  repository, and then notifies Dokku to deploy the built image.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - run:\n            name: build and push image\n            command: |\n              # build the image\n              docker build -t \"$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME:$CIRCLE_SHA1\" .\n\n              # login to docker hub\n              echo \"$DOCKERHUB_TOKEN\" | docker login --username \"$DOCKERHUB_USERNAME\" --password-stdin\n\n              # push the image\n              docker push \"$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME:$CIRCLE_SHA1\"\n        - dokku/deploy:\n            deploy-docker-image: $CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME:$CIRCLE_SHA1\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n"
+    },
+    {
+      "path": ".circleci/scripts/connect-tailscale.sh",
+      "sha": null,
+      "content_sha256": "5abea74019ad922cc18834fe1ba638c29bd3c90e80f1eec7594b632a149d9672",
+      "score": 103,
+      "content": "#!/bin/sh\n# Joins Tailscale without a network device, which CircleCI containers don't have,\n# and sends SSH connections for the Dokku server through it.\nset -e\n\nVERSION=1.104.4\nSHA256=624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9\n\nwget -q -O /tmp/tailscale.tgz \"https://pkgs.tailscale.com/stable/tailscale_${VERSION}_amd64.tgz\"\necho \"${SHA256}  /tmp/tailscale.tgz\" | sha256sum -c -\ntar -xzf /tmp/tailscale.tgz -C /tmp\ncp \"/tmp/tailscale_${VERSION}_amd64/tailscale\" \"/tmp/tailscale_${VERSION}_amd64/tailscaled\" /usr/local/bin/\n\nmkdir -p /var/run/tailscale\nnohup tailscaled --tun=userspace-networking --state=mem: >/tmp/tailscaled.log 2>&1 &\nfor _ in 1 2 3 4 5 6 7 8 9 10; do\n  [ -S /var/run/tailscale/tailscaled.sock ] && break\n  sleep 1\ndone\n\ntailscale up \\\n  --client-id=\"$TS_CLIENT_ID\" \\\n  --id-token=\"$(circleci run oidc get --v3 --aud \"api.tailscale.com/$TS_CLIENT_ID\")\" \\\n  --advertise-tags=tag:ci \\\n  --hostname=circleci-dokku-orb \\\n  --timeout=60s\n\nmkdir -p \"$HOME/.ssh\"\nprintf '\\nHost tailscale.dokku.com\\n  ProxyCommand tailscale nc %%h %%p\\n' >>\"$HOME/.ssh/config\"\nchmod 600 \"$HOME/.ssh/config\"\n"
+    },
+    {
+      "path": "src/jobs/deploy.yml",
+      "sha": null,
+      "content_sha256": "2545b0c35381777a3b145d44495679a8594b362e7164182eb3791ab258c4e9f4",
+      "score": 103,
+      "content": "---\ndescription: >\n  Deploy an application to a dokku instance\n\nexecutor: default\n\nparameters:\n  branch:\n    description: \"The branch to deploy when pushing to Dokku (default: master)\"\n    default: \"master\"\n    type: string\n  ci-branch-name:\n    description: \"The command to run for the action (default: detected from GITHUB_REF)\"\n    default: \"\"\n    type: string\n  ci-commit:\n    description: \"The commit sha that will be pushed (default: detected from GITHUB_SHA)\"\n    default: \"\"\n    type: string\n  command:\n    description: \"The command to run for the action (default: deploy)\"\n    default: \"deploy\"\n    type: string\n  deploy-docker-image:\n    description: \"A docker image to deploy via `git:from-image`\"\n    default: \"\"\n    type: string\n  deploy-user-name:\n    description: \"A username to use when deploying a docker image\"\n    default: \"\"\n    type: string\n  deploy-user-email:\n    description: \"The email to use when deploying a docker image\"\n    default: \"\"\n    type: string\n  git-push-flags:\n    description: \"A string containing a set of flags to set on push\"\n    default: \"\"\n    type: string\n  git-remote-url:\n    description: \"The dokku app's git repository url (in SSH format)\"\n    type: string\n  review-app-name:\n    description: \"The name of the review app to create or destroy\"\n    default: \"\"\n    type: string\n  ssh-host-key:\n    description: \"The results of running `ssh-keyscan -t rsa $HOST`\"\n    default: \"\"\n    type: string\n  ssh-key-fingerprint:\n    type: string\n    description: >\n      Fingerprint of the deploy key that has been added to CircleCI with which\n      to authenticate with your host. See this doc for more info:\n      https://circleci.com/docs/2.0/add-ssh-key/\n  trace:\n    description: \"Allows users to debug what the action is performing by enabling shell trace mode\"\n    default: \"\"\n    type: string\n\nresource_class: small\nsteps:\n  - checkout\n  - add_ssh_keys:\n      fingerprints:\n        - \"<< parameters.ssh-key-fingerprint >>\"\n  - deploy:\n      branch: << parameters.branch >>\n      ci-branch-name: << parameters.ci-branch-name >>\n      ci-commit: << parameters.ci-commit >>\n      command: << parameters.command >>\n      deploy-docker-image: << parameters.deploy-docker-image >>\n      deploy-user-name: << parameters.deploy-user-name >>\n      deploy-user-email: << parameters.deploy-user-email >>\n      git-push-flags: << parameters.git-push-flags >>\n      git-remote-url: << parameters.git-remote-url >>\n      review-app-name: << parameters.review-app-name >>\n      ssh-host-key: << parameters.ssh-host-key >>\n      trace: << parameters.trace >>\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "e0cf26e8268436d794193839ea7b470b62a03f24eb9962d1056c649501ca2c34",
+      "score": 100,
+      "content": "# Dokku orb\n\nThis orb provides the ability to deploy applications to dokku as part of your CI/CD pipelines.\n\n[![CircleCI Build Status](https://circleci.com/gh/dokku/dokku-orb.svg?style=shield \"CircleCI Build Status\")](https://circleci.com/gh/dokku/dokku-orb) ![Orb Version Badge](https://badges.circleci.com/orbs/dokku/dokku.svg) [![GitHub License](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/dokku/dokku-orb/master/LICENSE) [![CircleCI Community](https://img.shields.io/badge/community-CircleCI%20Discuss-lightblue.svg)](https://discuss.circleci.com/c/ecosystem/orbs)\n\n## How to use\n\n### Step 1 - Add a deploy key to CircleCI\n\nThe private key for the dokku user you wish to use for deploys will need to be added to CircleCI. See [the docs](https://circleci.com/docs/2.0/add-ssh-key/) for more on how to do this. The fingerprint for this key is required in step 2.\n\n### Step 2 - Use the commands/jobs in your project as necessary\n\n```yaml\n---\nversion: 2.1\norbs:\n  dokku: dokku/dokku@0.1.0\nworkflows:\n  deploy:\n    jobs:\n      - checkout\n      - add_ssh_keys:\n          fingerprints:\n            - \"$SSH_KEY_FINGERPRINT\"\n      - dokku/deploy:\n          git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n```\n\nSee more examples on the [CircleCI Orb Registry Page](https://circleci.com/orbs/registry/orb/dokku/dokku).\n\n## Resources\n\n[CircleCI Orb Registry Page](https://circleci.com/orbs/registry/orb/dokku/dokku) - The official registry page of this orb for all versions, executors, commands, and jobs described.\n[CircleCI Orb Docs](https://circleci.com/docs/2.0/orb-intro/#section=configuration) - Docs for using and creating CircleCI Orbs.\n\n### How to Contribute\n\nWe welcome [issues](https://github.com/dokku/dokku-orb/issues) to and [pull requests](https://github.com/dokku/dokku-orb/pulls) against this repository!\n"
+    },
+    {
+      "path": "src/scripts/deploy",
+      "sha": null,
+      "content_sha256": "17744003218df48488758980b0262e37b3d1ff7046a534b03a39ea933b695a96",
+      "score": 68,
+      "content": "export SSH_PRIVATE_KEY=$(cat \"$HOME/.ssh/id_rsa\")\n\n/bin/dokku-deploy"
+    },
+    {
+      "path": "web.py",
+      "sha": null,
+      "content_sha256": "0bb713d8f13baf44c0181ac7ba394dba44080a4eaacf1f3dfdc3cdd1c39ffd02",
+      "score": 35,
+      "content": "import http.server\nimport os\n\n\nclass GetHandler(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.send_header(\"Content-Type\", \"text/plain; charset=utf-8\")\n        self.end_headers()\n        self.wfile.write(\"python/http.server\".encode(\"utf-8\"))\n\n\nif __name__ == \"__main__\":\n    port = int(os.getenv(\"PORT\", 5000))\n    server = http.server.HTTPServer((\"0.0.0.0\", port), GetHandler)\n    print(\"Listening on port {0}\".format(port))\n    server.serve_forever()\n"
+    },
+    {
+      "path": ".github/dependabot.yml",
+      "sha": null,
+      "content_sha256": "5b78ca8966eb6a66a1dc3d01b2359a5ae0908e7a8dd76e50afd2c71c5a5e8a69",
+      "score": 33,
+      "content": "---\nversion: 2\nupdates:\n  - package-ecosystem: \"github-actions\"\n    directory: \"/\"\n    schedule:\n      interval: \"daily\"\n"
+    },
+    {
+      "path": "src/@orb.yml",
+      "sha": null,
+      "content_sha256": "ed9c7bd9ea7add85b7873f4744ee12f0cda713db4cf091725f8c2ac74be772ac",
+      "score": 33,
+      "content": "---\nversion: 2.1\n\ndescription: >\n  Deploy docker images and git repositories to normal or\n  review apps on a remote Dokku server\n\ndisplay:\n  home_url: \"https://dokku.com\"\n  source_url: \"https://github.com/dokku/dokku-orb\"\n"
+    },
+    {
+      "path": "src/examples/force-push.yml",
+      "sha": null,
+      "content_sha256": "c6b6f01dcb23ef9478ab3466f493c6168504fbaa560e7688b6ef0dd7284bad85",
+      "score": 31,
+      "content": "---\ndescription: >\n  If the remote app has been previously pushed manually from a location other\n  than CI, it may be necessary to enable force pushing to avoid git errors.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - dokku/deploy:\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n            # specify `--force` as a flag for git pushes\n            git-push-flags: '--force'\n"
+    },
+    {
+      "path": "src/examples/verbose-logging.yml",
+      "sha": null,
+      "content_sha256": "d06a5dffd834ae8e8fabea1f6c5f38f94e193504c4fae3d307823f5768ce45f2",
+      "score": 31,
+      "content": "---\ndescription: >\n  Verbose client-side logging may be enabled with this method. Note that this\n  does not enable trace mode on the deploy, and simply tells the `git` client\n  to enable verbose log output\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - dokku/deploy:\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n            # enable verbose git output\n            git-push-flags: '-vvv'\n            # enable verbose ssh output\n            git-ssh-command: 'ssh -vvv'\n"
+    },
+    {
+      "path": "src/examples/simple.yml",
+      "sha": null,
+      "content_sha256": "5380e65b485d4601cb3bfdee105f60d2aef634a3e57a96a6e9e95737e2ea0e4d",
+      "score": 31,
+      "content": "---\ndescription: >\n  Deploy an application to your dokku instance.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.1.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        - add_ssh_keys:\n            fingerprints:\n              - \"$SSH_KEY_FINGERPRINT\"\n        - dokku/deploy:\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n"
+    },
+    {
+      "path": "src/executors/default.yml",
+      "sha": null,
+      "content_sha256": "8c8ce6040fb3700836fb04d433f26ab92713d751500f11e77b0ab4acb978027c",
+      "score": 31,
+      "content": "---\ndescription: >\n  An executor that provides the proper deploy\n  tools to interact with a remote Dokku host\n\ndocker:\n  - image: dokku/ci-docker-image:<<parameters.tag>>\n\nparameters:\n  tag:\n    default: 0.7.0\n    description: >\n      Pick a specific dokku/ci-docker-image image variant:\n      https://hub.docker.com/r/dokku/ci-docker-image/tags\n    type: string\n"
+    },
+    {
+      "path": ".github/linters/.yamllint.yml",
+      "sha": null,
+      "content_sha256": "0d4e271ef1f2557033e14d4c604c91b51a5747fec53c79f4fddbd3f37414b4af",
+      "score": 31,
+      "content": "---\nextends: default\n\nrules:\n  line-length: disable\n"
+    },
+    {
+      "path": ".github/linters/.markdown-lint.yml",
+      "sha": null,
+      "content_sha256": "356408c04880b9e7b284c1fd92e85fb7a7555c468e77b8269ea6afefeaa7d387",
+      "score": 31,
+      "content": "---\ndefault: true\n\n# Line length\n# https://github.com/DavidAnson/markdownlint/blob/master/doc/Rules.md#md013\nMD013: false\n"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/FEATURE_REQUEST.yml",
+      "sha": null,
+      "content_sha256": "251405ad9150dd96d60792b071fd0fe3f65f38181dd25540c109abe146ed200e",
+      "score": 31,
+      "content": "---\nname: \"\\U0001F4A1 Feature Request\"\ndescription: Have an idea for a new feature? Begin by submitting a Feature Request\ntitle: 'Request: '\nlabels: [enhancement]\n# assignees: ''\nbody:\n  - type: textarea\n    validations:\n      required: true\n    attributes:\n      label: \"Describe the problem imposed by not having this feature\"\n      description: \"Please describe the use-case you are attempting to implement, and the current limitations you are facing.\"\n\n  - type: textarea\n    validations:\n      required: true\n    attributes:\n      label: \"Describe the solution you'd like\"\n      description: \"A clear and concise description of what you want to happen. Add any considered drawbacks\"\n\n  - type: textarea\n    attributes:\n      label: \"Other\"\n      description: |\n        Anything else you want to share?\n"
+    },
+    {
+      "path": "src/examples/ip-whitelisting.yml",
+      "sha": null,
+      "content_sha256": "866851cca59e3cc4c9ac751a3cbb24ad617968ec4f1de9f2b5d2835ec0e517e9",
+      "score": 31,
+      "content": "---\ndescription: >\n  Your dokku host may be behind a firewall, in which case you might want to\n  whitelist the IP of the builder prior to using the commands exposed through\n  this orb. Though this orb does not include any commands or jobs specific to\n  IP whitelisting, this can be accomplished using other third party orbs.\n  Consider the example below for inspiration.\n\nusage:\n  version: 2.1\n  orbs:\n    dokku: dokku/dokku@0.3.0\n    ip-address-helper: dokku/ip-address-helper@1.0.0\n  workflows:\n    deploy:\n      jobs:\n        - checkout\n        # See implementation of this orb - it is just a convenient way of grabbing the externally facing IP address of the builder\n        - ip-address-helper/set-env-var\n        - run:\n            name: Whitelist the IP\n            command: |\n              # TODO use an API to whitelist IP - e.g AWS, DigitalOcean, Scaleway etc have API's for adding the IP to a security group.\n\n        - add_ssh_keys:\n            fingerprints:\n              - \"SO:ME:FIN:G:ER:PR:IN:T\"\n\n        - dokku/deploy:\n            git-remote-url: ssh://dokku@dokku.myhost.ca:22/appname\n\n        - run:\n            name: Remove the IP\n            command: |\n              # TODO use an API to remove the IP\n            when: always  # this line ensures this will still be run even if the job fails for some reason\n"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/BUG.yml",
+      "sha": null,
+      "content_sha256": "591528ccc1f6ae1fec886ea997fce51fad999caaacfd71587809cfb011445629",
+      "score": 31,
+      "content": "---\nname: \"\\U0001F41E  Bug Report\"\ndescription: Report any identified bugs.\ntitle: 'Bug: '\nlabels: [bug]\n# assignees: ''\nbody:\n  - type: input\n    attributes:\n      label: \"Orb version\"\n      description: |\n        Which version of `dokku/dokku` are you using?\n      placeholder: \"1.0.0\"\n\n  - type: textarea\n    validations:\n      required: true\n    attributes:\n      label: \"Current behavior\"\n      description: \"How does the issue manifest?\"\n\n  - type: textarea\n    validations:\n      required: true\n    attributes:\n      label: \"Minimum reproduction config\"\n      description: \"Enter a URL to a failed build or write a config example to reproduce the issue\"\n      placeholder: \"https://app.circleci.com/...\"\n\n  - type: textarea\n    attributes:\n      label: \"Other\"\n      description: |\n        Anything else you want to share?\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-06T14:32:42.785961+00:00"
+}

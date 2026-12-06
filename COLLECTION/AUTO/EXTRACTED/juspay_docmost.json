@@ -1,0 +1,199 @@
+{
+  "canonical_source": "github:juspay/docmost",
+  "repo": "juspay/docmost",
+  "revision_sha": "ba332270cc388d3a6f3d490199344b664de29092",
+  "default_branch": "main",
+  "pushed_at": "2026-11-28T07:25:58Z",
+  "repo_updated_at": "2026-11-29T23:52:02Z",
+  "license": "AGPL-3.0",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "apps/server/src/integrations/transactional/emails/permission-granted-email.tsx",
+      "sha": null,
+      "content_sha256": "fcf22d7154860d3394c771d05e8427937dee39cbdc7a0a6164606fbc748ee081",
+      "score": 245,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  pageUrl: string;\n  accessLabel: string;\n}\n\nexport const PermissionGrantedEmail = ({\n  actorName,\n  pageTitle,\n  pageUrl,\n  accessLabel,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> gave you {accessLabel} access to{' '}\n          <strong>{pageTitle}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>View</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default PermissionGrantedEmail;\n"
+    },
+    {
+      "path": "apps/server/src/database/repos/page/page-permission.repo.spec.ts",
+      "sha": null,
+      "content_sha256": "ea97170fb9df599942485f13ea5cdc671476c67b04de3877e1617a6187f7fddd",
+      "score": 223,
+      "content": "import {\n  CamelCasePlugin,\n  CompiledQuery,\n  DummyDriver,\n  Kysely,\n  PostgresAdapter,\n  PostgresIntrospector,\n  PostgresQueryCompiler,\n} from 'kysely';\nimport { PagePermissionRepo } from './page-permission.repo';\n\nfunction buildDb() {\n  return new Kysely<any>({\n    dialect: {\n      createAdapter: () => new PostgresAdapter(),\n      createDriver: () => new DummyDriver(),\n      createIntrospector: (kysely) => new PostgresIntrospector(kysely),\n      createQueryCompiler: () => new PostgresQueryCompiler(),\n    },\n    plugins: [new CamelCasePlugin()],\n  });\n}\n\nconst escapeRegExp = (text: string) =>\n  text.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n\n// the parameter bound right after each occurrence of `fragment`\nconst boundAfter = (query: CompiledQuery, fragment: string) =>\n  [...query.sql.matchAll(new RegExp(`${escapeRegExp(fragment)}\\\\$(\\\\d+)`, 'g'))].map(\n    ([, index]) => query.parameters[Number(index) - 1],\n  );\n\ndescribe('PagePermissionRepo canUserAccessPageExpression', () => {\n  let query: CompiledQuery;\n  let text: string;\n\n  beforeEach(() => {\n    const db = buildDb();\n    query = new PagePermissionRepo(db as any, {} as any, {} as any)\n      .canUserAccessPageExpression('user-1')\n      .compile(db);\n    text = query.sql.replace(/\\s+/g, ' ').trim();\n  });\n\n  it('walks up from the outer pages row through every ancestor once, trashed or in another space', () => {\n    expect(text).toContain(\n      'with recursive ancestors as ( select p.id, p.parent_page_id from pages p where p.id = pages.id union select p.id, p.parent_page_id from pages p join ancestors a on p.id = a.parent_page_id )',\n    );\n    expect(text).not.toMatch(/space_id|deleted_at/);\n  });\n\n  it('refuses when any of them has a restriction without a permission for the user', () => {\n    expect(text.startsWith('not exists (')).toBe(true);\n    expect(text).toContain(\n      'select 1 from ancestors a join page_access pa on pa.page_id = a.id where not exists ( select 1 from page_permissions pp where pp.page_access_id = pa.id and (pp.user_id = $',\n    );\n  });\n\n  it('binds the user directly and through their groups', () => {\n    expect(boundAfter(query, 'pp.user_id = ')).toEqual(['user-1']);\n    expect(boundAfter(query, 'gu.user_id = ')).toEqual(['user-1']);\n    expect(query.parameters).toEqual(['user-1', 'user-1']);\n  });\n});\n"
+    },
+    {
+      "path": "apps/client/src/pages/auth/setup-workspace.tsx",
+      "sha": null,
+      "content_sha256": "f67ec5ebba645f0abed1bd28372d6a9ba31b708fff44621cc71628c05a1afe03",
+      "score": 187,
+      "content": "import { useWorkspacePublicDataQuery } from \"@/features/workspace/queries/workspace-query.ts\";\nimport { SetupWorkspaceForm } from \"@/features/auth/components/setup-workspace-form.tsx\";\nimport React, { useEffect } from \"react\";\nimport { useNavigate } from \"react-router-dom\";\nimport APP_ROUTE from \"@/lib/app-route.ts\";\nimport { useTranslation } from \"react-i18next\";\nimport { DocumentTitle } from \"@/components/ui/document-title.tsx\";\n\nexport default function SetupWorkspace() {\n  const { t } = useTranslation();\n  const {\n    data: workspace,\n    isLoading,\n    isError,\n    error,\n  } = useWorkspacePublicDataQuery();\n\n  const navigate = useNavigate();\n\n  useEffect(() => {\n    if (!isLoading && workspace) {\n      navigate(APP_ROUTE.AUTH.LOGIN);\n    }\n  }, [isLoading, workspace]);\n\n  if (isLoading) {\n    return <div></div>;\n  }\n\n  if (\n    isError &&\n    error?.[\"response\"]?.status === 404 &&\n    error?.[\"response\"]?.data.message.includes(\"Workspace not found\")\n  ) {\n    return (\n      <>\n        <DocumentTitle title={t(\"Setup Workspace\")} />\n        <SetupWorkspaceForm />\n      </>\n    );\n  }\n\n  return null;\n}\n"
+    },
+    {
+      "path": "apps/client/src/features/auth/components/setup-workspace-form.tsx",
+      "sha": null,
+      "content_sha256": "34ea58f02b9125032f855c29d699e396242646ec6c922d9ac7b79ebc31fb8397",
+      "score": 185,
+      "content": "import * as React from \"react\";\nimport { z } from \"zod/v4\";\nimport { useForm } from \"@mantine/form\";\nimport { zod4Resolver } from \"mantine-form-zod-resolver\";\nimport {\n  Container,\n  Title,\n  TextInput,\n  Button,\n  PasswordInput,\n  Box,\n  Anchor,\n  Text,\n} from \"@mantine/core\";\nimport useAuth from \"@/features/auth/hooks/use-auth\";\nimport classes from \"@/features/auth/components/auth.module.css\";\nimport { useTranslation } from \"react-i18next\";\nimport SsoCloudSignup from \"@/ee/components/sso-cloud-signup.tsx\";\nimport { isCloud } from \"@/lib/config.ts\";\nimport { Link } from \"react-router-dom\";\nimport APP_ROUTE from \"@/lib/app-route.ts\";\nimport { AuthLayout } from \"./auth-layout.tsx\";\n\nconst formSchema = z.object({\n  workspaceName: z.string().trim().max(50).optional(),\n  name: z.string().min(1, { message: \"Name is required\" }).max(50),\n  email: z\n    .email({ message: \"Invalid email address\" })\n    .min(1, { message: \"Email is required\" }),\n  password: [REDACTED], { message: \"Password must be at least 8 characters\" }),\n});\ntype FormValues = z.infer<typeof formSchema>;\n\nexport function SetupWorkspaceForm() {\n  const { t } = useTranslation();\n  const { setupWorkspace, isLoading } = useAuth();\n  // useRedirectIfAuthenticated();\n\n  const form = useForm<FormValues>({\n    validate: zod4Resolver(formSchema),\n    initialValues: {\n      workspaceName: \"\",\n      name: \"\",\n      email: \"\",\n      password: \"\",\n    },\n  });\n\n  async function onSubmit(data: FormValues) {\n    await setupWorkspace(data);\n  }\n\n  return (\n    <AuthLayout>\n      <Container size={420} className={classes.container}>\n        <Box p=\"xl\" className={classes.containerBox}>\n          <Title order={2} ta=\"center\" fw={500} mb=\"md\">\n            {t(\"Create workspace\")}\n          </Title>\n\n          {isCloud() && <SsoCloudSignup />}\n\n          <form onSubmit={form.onSubmit(onSubmit)}>\n            {!isCloud() && (\n              <TextInput\n                id=\"workspaceName\"\n                type=\"text\"\n                label={t(\"Workspace Name\")}\n                placeholder={t(\"e.g ACME Inc\")}\n                variant=\"filled\"\n                mt=\"md\"\n                {...form.getInputProps(\"workspaceName\")}\n              />\n            )}\n\n            <TextInput\n              id=\"name\"\n              type=\"text\"\n              label={t(\"Your Name\")}\n              placeholder={t(\"enter your full name\")}\n              variant=\"filled\"\n              mt=\"md\"\n              {...form.getInputProps(\"name\")}\n            />\n\n            <TextInput\n              id=\"email\"\n              type=\"email\"\n              label={t(\"Your Email\")}\n              placeholder=\"email@example.com\"\n              variant=\"filled\"\n              mt=\"md\"\n              {...form.getInputProps(\"email\")}\n            />\n\n            <PasswordInput\n              label={t(\"Password\")}\n              placeholder={t(\"Enter a strong password\")}\n              variant=\"filled\"\n              mt=\"md\"\n              visibilityToggleButtonProps={{\n                \"aria-label\": t(\"Toggle password visibility\"),\n                \"aria-hidden\": false,\n                tabIndex: 0,\n              }}\n              {...form.getInputProps(\"password\")}\n            />\n            <Button type=\"submit\" fullWidth mt=\"xl\" loading={isLoading}>\n              {t(\"Create workspace\")}\n            </Button>\n          </form>\n        </Box>\n      </Container>\n      {isCloud() && (\n        <Text ta=\"center\">\n          {t(\"Already part of an existing workspace?\")}{\" \"}\n          <Anchor\n            component={Link}\n            to={APP_ROUTE.AUTH.SELECT_WORKSPACE}\n            fw={500}\n          >\n            {t(\"Sign-in\")}\n          </Anchor>\n        </Text>\n      )}\n    </AuthLayout>\n  );\n}\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "apps/server/src/core/auth/guards/setup.guard.ts",
+      "sha": null,
+      "content_sha256": "4ffb3e936b22d4e91c21408cefae1160d42f245717b573c368304e5c8a4f754c",
+      "score": 185,
+      "content": "import { CanActivate, ForbiddenException, Injectable } from '@nestjs/common';\nimport { WorkspaceRepo } from '@docmost/db/repos/workspace/workspace.repo';\nimport { EnvironmentService } from '../../../integrations/environment/environment.service';\n\n@Injectable()\nexport class SetupGuard implements CanActivate {\n  constructor(\n    private workspaceRepo: WorkspaceRepo,\n    private environmentService: EnvironmentService,\n  ) {}\n\n  async canActivate(): Promise<boolean> {\n    if (this.environmentService.isCloud()) {\n      return false;\n    }\n\n    const workspaceCount = await this.workspaceRepo.count();\n    if (workspaceCount > 0) {\n      throw new ForbiddenException('Workspace setup already completed.');\n    }\n    return true;\n  }\n}\n"
+    },
+    {
+      "path": "apps/client/src/features/access-token/components/mcp-setup.tsx",
+      "sha": null,
+      "content_sha256": "cbb356ce6e93358ed60d1f6a4a796938cc41d3b1e3323ccc2e6cbaa63a6f5307",
+      "score": 180,
+      "content": "import {\n  Box,\n  Code,\n  CopyButton,\n  ActionIcon,\n  Group,\n  Stack,\n  Table,\n  Text,\n  Tooltip,\n} from \"@mantine/core\";\nimport { IconCheck, IconCopy } from \"@tabler/icons-react\";\nimport { useTranslation } from \"react-i18next\";\nimport { getBackendUrl } from \"@/lib/config\";\nimport {\n  claudeCodeCommand,\n  jsonConfig,\n  MINDSPACE_TOOL_CHANGES,\n} from \"@/features/access-token/mcp-snippets\";\n\nfunction Snippet({ label, value }: { label: string; value: string }) {\n  const { t } = useTranslation();\n  return (\n    <Box>\n      <Group justify=\"space-between\" mb={4}>\n        <Text size=\"sm\" fw={500}>\n          {label}\n        </Text>\n        <CopyButton value={value} timeout={2000}>\n          {({ copied, copy }) => (\n            <Tooltip label={copied ? t(\"Copied\") : t(\"Copy\")} withArrow>\n              <ActionIcon\n                variant=\"subtle\"\n                color=\"gray\"\n                onClick={copy}\n                aria-label={t(\"Copy\")}\n              >\n                {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}\n              </ActionIcon>\n            </Tooltip>\n          )}\n        </CopyButton>\n      </Group>\n      <Code block>{value}</Code>\n    </Box>\n  );\n}\n\nexport default function McpSetup() {\n  const { t } = useTranslation();\n  const url = `${getBackendUrl()}/agent-mcp`;\n\n  return (\n    <Stack gap=\"md\" mt=\"xl\" data-testid=\"mcp-setup\">\n      <Text fw={600} size=\"lg\">\n        {t(\"Connect an AI agent (MCP)\")}\n      </Text>\n      <Text size=\"sm\" c=\"dimmed\">\n        {t(\"Create a token above, then point your agent at this endpoint.\")}\n      </Text>\n\n      <Snippet label={t(\"Endpoint\")} value={url} />\n      <Snippet label={t(\"Claude Code\")} value={claudeCodeCommand(url)} />\n      <Snippet\n        label={t(\"Other clients (JSON config)\")}\n        value={jsonConfig(url)}\n      />\n\n      <Box>\n        <Text size=\"sm\" fw={500} mb={4}>\n          {t(\"Coming from mindspace? What changed\")}\n        </Text>\n        <Table withTableBorder verticalSpacing=\"xs\" fz=\"sm\">\n          <Table.Thead>\n            <Table.Tr>\n              <Table.Th>{t(\"Mindspace\")}</Table.Th>\n              <Table.Th>{t(\"Docmost\")}</Table.Th>\n            </Table.Tr>\n          </Table.Thead>\n          <Table.Tbody>\n            {MINDSPACE_TOOL_CHANGES.map(([from, to]) => (\n              <Table.Tr key={from}>\n                <Table.Td>\n                  <Code>{from}</Code>\n                </Table.Td>\n                <Table.Td>{to}</Table.Td>\n              </Table.Tr>\n            ))}\n          </Table.Tbody>\n        </Table>\n      </Box>\n    </Stack>\n  );\n}\n"
+    },
+    {
+      "path": "apps/client/src/features/public-space/components/docs/docs-search-button.tsx",
+      "sha": null,
+      "content_sha256": "83d5384c5f50224fcf6efc9352dd86bb8fcaba4e8d39e00736480f1ecb61129d",
+      "score": 166,
+      "content": "import { IconSearch } from \"@tabler/icons-react\";\nimport { useTranslation } from \"react-i18next\";\nimport { platformModifierLabel } from \"@/lib\";\nimport styles from \"./docs.module.css\";\n\ntype DocsSearchButtonProps = {\n  onClick: () => void;\n};\n\nexport default function DocsSearchButton({ onClick }: DocsSearchButtonProps) {\n  const { t } = useTranslation();\n\n  return (\n    <button type=\"button\" className={styles.searchButton} onClick={onClick}>\n      <IconSearch size={15} stroke={2} aria-hidden />\n      <span className={styles.searchLabel}>{t(\"Search\")}</span>\n      <span className={styles.searchKbd} aria-hidden>\n        {platformModifierLabel} K\n      </span>\n    </button>\n  );\n}\n"
+    },
+    {
+      "path": "apps/server/src/database/migrations/20250831T191600-add-group-sync-to-auth-providers.ts",
+      "sha": null,
+      "content_sha256": "617a46257b07321fdbda4c3526b5c1bf900d2c2dc973f4c9bc9d0ce4688a4210",
+      "score": 165,
+      "content": "import { type Kysely } from 'kysely';\n\nexport async function up(db: Kysely<any>): Promise<void> {\n  await db.schema\n    .alterTable('auth_providers')\n    .addColumn('group_sync', 'boolean', (col) => col.defaultTo(false).notNull())\n    .execute();\n}\n\nexport async function down(db: Kysely<any>): Promise<void> {\n  await db.schema\n    .alterTable('auth_providers')\n    .dropColumn('group_sync')\n    .execute();\n}\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/invitation-accepted-email.tsx",
+      "sha": null,
+      "content_sha256": "115173c052130db1580b1b471cde0003fc6d0cb39b57c9fbf8e014f5f7978970",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { MailBody } from '../partials/partials';\n\ninterface Props {\n  invitedUserName: string;\n  invitedUserEmail: string;\n}\n\nexport const InvitationAcceptedEmail = ({\n  invitedUserName,\n  invitedUserEmail,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          {invitedUserName} ({invitedUserEmail}) has accepted your invitation,\n          and is now a member of the workspace.\n        </Text>\n      </Section>\n    </MailBody>\n  );\n};\n\nexport default InvitationAcceptedEmail;\n"
+    },
+    {
+      "path": "apps/server/src/core/auth/auth.controller.spec.ts",
+      "sha": null,
+      "content_sha256": "225b3d38302a0c7f3dd28be82f5242758ef8307b11ac83e4a91659df8bd77e65",
+      "score": 165,
+      "content": "import { Test, TestingModule } from '@nestjs/testing';\nimport { AuthController } from './auth.controller';\n\ndescribe('AuthController', () => {\n  let controller: AuthController;\n\n  beforeEach(async () => {\n    const module: TestingModule = await Test.createTestingModule({\n      controllers: [AuthController],\n    }).compile();\n\n    controller = module.get<AuthController>(AuthController);\n  });\n\n  it('should be defined', () => {\n    expect(controller).toBeDefined();\n  });\n});\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/page-mention-email.tsx",
+      "sha": null,
+      "content_sha256": "cc7df88d9228aa9f0e67ff3e3448dc6c5876b68942b5ed3e05199330dcfc6052",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  pageUrl: string;\n}\n\nexport const PageMentionEmail = ({ actorName, pageTitle, pageUrl }: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> mentioned you in{' '}\n          <strong>{pageTitle}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>View</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default PageMentionEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/change-password-email.tsx",
+      "sha": null,
+      "content_sha256": "085b5b8edc29568d45a535b70ca3a201421f83428c960ac285163ac7f65fe652",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { MailBody } from '../partials/partials';\n\ninterface Props {\n  username?: string;\n}\n\nexport const ChangePasswordEmail = ({ username }: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi {username},</Text>\n        <Text style={paragraph}>\n          This is a confirmation that your password has been changed.\n        </Text>\n      </Section>\n    </MailBody>\n  );\n};\n\nexport default ChangePasswordEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/comment-created-email.tsx",
+      "sha": null,
+      "content_sha256": "bcc028626483cb0916a306b03d779193914a7e0e1a71086270f9f4b552191708",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  commentUrl: string;\n}\n\nexport const CommentCreateEmail = ({\n  actorName,\n  pageTitle,\n  commentUrl,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> commented on{' '}\n          <strong>{pageTitle}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={commentUrl}>View</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default CommentCreateEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/passkey-added-email.tsx",
+      "sha": null,
+      "content_sha256": "cece06421c2c27c2dbf3871787ab0b5bc4645ddc36e3b08e77f2b97db5bae8c2",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { MailBody } from '../partials/partials';\n\ninterface Props {\n  username?: string;\n  passkeyName: string;\n  addedAt: string;\n}\n\nexport const PasskeyAddedEmail = ({\n  username,\n  passkeyName,\n  addedAt,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi {username},</Text>\n        <Text style={paragraph}>\n          A passkey named \"{passkeyName}\" was added to your account on {addedAt}\n          .\n        </Text>\n        <Text style={paragraph}>\n          If this was not you, change your password and remove the passkey in\n          your account settings.\n        </Text>\n      </Section>\n    </MailBody>\n  );\n};\n\nexport default PasskeyAddedEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/comment-mention-email.tsx",
+      "sha": null,
+      "content_sha256": "09709c1fc554ebc3ec13a29337c45284c59c832ef1f38a981eff807b0a480dbe",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  commentUrl: string;\n}\n\nexport const CommentMentionEmail = ({\n  actorName,\n  pageTitle,\n  commentUrl,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> mentioned you in a comment on{' '}\n          <strong>{pageTitle}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={commentUrl}>View</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default CommentMentionEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/comment-resolved-email.tsx",
+      "sha": null,
+      "content_sha256": "382c0d545f7812c13823950cd7c6bba3c68bdcc3b0c55b9ab44f137f224976b7",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  commentUrl: string;\n}\n\nexport const CommentResolvedEmail = ({\n  actorName,\n  pageTitle,\n  commentUrl,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> resolved a comment on{' '}\n          <strong>{pageTitle}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={commentUrl}>View</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default CommentResolvedEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/approval-requested-email.tsx",
+      "sha": null,
+      "content_sha256": "335dd51edc8bbab39dd77b6e663fca13b934ac72f1e7db5465c5cc872f0ec90d",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  spaceName: string;\n  pageUrl: string;\n}\n\nexport const ApprovalRequestedEmail = ({\n  actorName,\n  pageTitle,\n  spaceName,\n  pageUrl,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> submitted{' '}\n          <strong>{pageTitle}</strong> in the{' '}\n          <strong>{spaceName}</strong> space for your approval.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>Review page</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default ApprovalRequestedEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/forgot-password-email.tsx",
+      "sha": null,
+      "content_sha256": "87d7e4a0b7c764ab8ac47fc81708fb75e7f3848eaad30dc84cf3a40925a64876",
+      "score": 165,
+      "content": "import { Link, Section, Text } from '../components';\nimport * as React from 'react';\nimport { button, content, paragraph } from '../css/styles';\nimport { MailBody } from '../partials/partials';\n\ninterface Props {\n  username: string;\n  resetLink: string;\n}\n\nexport const ForgotPasswordEmail = ({ username, resetLink }: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi {username},</Text>\n        <Text style={paragraph}>\n          We received a request from you to reset your password.\n        </Text>\n          <Link href={resetLink} data-pm-no-track=\"\"> Click here to set a new password</Link>\n        <Text style={paragraph}>\n          This link is valid for 30 minutes.\n        </Text>\n        <Text style={paragraph}>\n          If you did not request a password reset, please ignore this email.\n        </Text>\n      </Section>\n    </MailBody>\n  );\n};\n\nexport default ForgotPasswordEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/page-update-email.tsx",
+      "sha": null,
+      "content_sha256": "a23ac73eaa3a5c8fb715fe8207c07a25c52c4cc897af89aa12ebff009ce72c8d",
+      "score": 165,
+      "content": "import { Link, Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, link, paragraph } from '../css/styles';\nimport { EmailButton, getGreetingName, MailBody } from '../partials/partials';\n\ninterface Props {\n  userName: string;\n  actorName: string;\n  pageTitle: string;\n  pageUrl: string;\n  spaceName: string;\n}\n\nexport const PageUpdateEmail = ({\n  userName,\n  actorName,\n  pageTitle,\n  pageUrl,\n  spaceName,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi {getGreetingName(userName)},</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> updated{' '}\n          <Link href={pageUrl} style={link}>\n            <strong>{pageTitle}</strong>\n          </Link>{' '}\n          in the <strong>{spaceName}</strong> space.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>View page</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default PageUpdateEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/siem-destination-recovered-email.tsx",
+      "sha": null,
+      "content_sha256": "353edffefc8e7896611dbc2ccd76fe523258a63dedba6aabfdf5aa2c541a2d25",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ntype Props = {\n  destinationName: string;\n  destinationType: string;\n  settingsLink: string;\n};\n\nexport const SiemDestinationRecoveredEmail = ({\n  destinationName,\n  destinationType,\n  settingsLink,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          Your SIEM destination <strong>{destinationName}</strong> (\n          {destinationType}) is delivering audit events again.\n        </Text>\n        <Text style={paragraph}>\n          Events buffered during the outage were delivered from where the stream\n          stopped.\n        </Text>\n      </Section>\n      <EmailButton href={settingsLink}>View destination</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default SiemDestinationRecoveredEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/verification-expired-email.tsx",
+      "sha": null,
+      "content_sha256": "fe254aea4843513d0bb4e63aba0351080c84efad1bdb15cea9b67ab80ec7b07b",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  pageTitle: string;\n  spaceName: string;\n  pageUrl: string;\n}\n\nexport const VerificationExpiredEmail = ({ pageTitle, spaceName, pageUrl }: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          The verification for <strong>{pageTitle}</strong> in the{' '}\n          <strong>{spaceName}</strong> space has expired. Please re-verify the\n          page to confirm it is still accurate.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>Re-verify page</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default VerificationExpiredEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/verification-expiring-email.tsx",
+      "sha": null,
+      "content_sha256": "88e13227dd859c626b0ef69cf87c3987a6f30d4ab49327db9f5d091940cb8868",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  pageTitle: string;\n  spaceName: string;\n  pageUrl: string;\n  expiresAt: string;\n}\n\nexport const VerificationExpiringEmail = ({\n  pageTitle,\n  spaceName,\n  pageUrl,\n  expiresAt,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          The page <strong>{pageTitle}</strong> in the{' '}\n          <strong>{spaceName}</strong> space needs to be re-verified. The\n          verification expires on <strong>{expiresAt}</strong>.\n        </Text>\n      </Section>\n      <EmailButton href={pageUrl}>Review page</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default VerificationExpiringEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/siem-destination-disabled-email.tsx",
+      "sha": null,
+      "content_sha256": "3a162344f5513f6160f132eed24ed748a9a5a559d479272beeda2ef80a7f3655",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ntype Props = {\n  destinationName: string;\n  destinationType: string;\n  lastError: string;\n  failingSince: string;\n  settingsLink: string;\n};\n\nexport const SiemDestinationDisabledEmail = ({\n  destinationName,\n  destinationType,\n  lastError,\n  failingSince,\n  settingsLink,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          Your SIEM destination <strong>{destinationName}</strong> (\n          {destinationType}) has been failing since {failingSince} and was\n          disabled after 24 hours of failed deliveries.\n        </Text>\n        <Text style={paragraph}>Last error: {lastError}</Text>\n        <Text style={paragraph}>\n          Your events are kept and delivery resumes from where it stopped when\n          you re-enable it.\n        </Text>\n      </Section>\n      <EmailButton href={settingsLink}>View destination</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default SiemDestinationDisabledEmail;\n"
+    },
+    {
+      "path": "apps/server/src/integrations/transactional/emails/approval-rejected-email.tsx",
+      "sha": null,
+      "content_sha256": "4decdeac1a5c9cb6410828cb5c57c2fecd90277532acf0129736996b1c131220",
+      "score": 165,
+      "content": "import { Section, Text } from '../components';\nimport * as React from 'react';\nimport { content, paragraph } from '../css/styles';\nimport { EmailButton, MailBody } from '../partials/partials';\n\ninterface Props {\n  actorName: string;\n  pageTitle: string;\n  spaceName: string;\n  pageUrl: string;\n  comment?: string;\n}\n\nexport const ApprovalRejectedEmail = ({\n  actorName,\n  pageTitle,\n  spaceName,\n  pageUrl,\n  comment,\n}: Props) => {\n  return (\n    <MailBody>\n      <Section style={content}>\n        <Text style={paragraph}>Hi there,</Text>\n        <Text style={paragraph}>\n          <strong>{actorName}</strong> returned{' '}\n          <strong>{pageTitle}</strong> in the{' '}\n          <strong>{spaceName}</strong> space for revision.\n        </Text>\n        {comment && (\n          <Text style={{ ...paragraph, fontStyle: 'italic' }}>\n            &ldquo;{comment}&rdquo;\n          </Text>\n        )}\n      </Section>\n      <EmailButton href={pageUrl}>View page</EmailButton>\n    </MailBody>\n  );\n};\n\nexport default ApprovalRejectedEmail;\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-06T14:32:45.984157+00:00"
+}

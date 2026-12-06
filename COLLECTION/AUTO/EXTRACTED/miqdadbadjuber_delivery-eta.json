@@ -1,0 +1,41 @@
+{
+  "canonical_source": "github:miqdadbadjuber/delivery-eta",
+  "repo": "miqdadbadjuber/delivery-eta",
+  "revision_sha": "c7c5e9fd0750def15f00f48a63877e6e295d0a57",
+  "default_branch": "main",
+  "pushed_at": "2026-11-24T20:27:34Z",
+  "repo_updated_at": "2026-12-02T04:30:31Z",
+  "license": "MIT",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "17449706b37b6cc7cd9a4ce5c262d058eff8f11a7c2f4c07fa98a15dd68cfd46",
+      "score": 100,
+      "content": "<div align=\"center\">\n\n![Project Banner](assets/banner.png)\n\n# Last-Mile Delivery ETA Prediction\n\n![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)\n![Scikit-Learn](https://img.shields.io/badge/scikit--learn-F7931E?style=flat-square&logo=scikit-learn&logoColor=white)\n![LightGBM](https://img.shields.io/badge/LightGBM-2E7D32?style=flat-square&logo=lightgbm&logoColor=white)\n![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)\n\n<p>Estimating last-mile food and parcel delivery times from Haversine geospatial coordinates, traffic congestion levels, weather severity, kitchen preparation time, and multi-order batching.</p>\n\n</div>\n\n---\n\n## Why Distance Alone Misses Urban Delivery Delays\n\nEstimating food or parcel arrival with an average city speed breaks down as soon as a courier hits mealtime rush or rain. On this 5,000-order urban delivery log (mean arrival time 30.52 minutes), a 6 km trip finishes near 25 minutes in light traffic, yet routinely stretches past 45 to 60 minutes during gridlock.\n\n<p align=\"center\">\n  <img src=\"assets/distance-eta-analysis.png\" alt=\"Haversine Distance and Weather Impact on ETA\" width=\"760\">\n</p>\n\nTo capture trip length before feeding context into any regressor, great-circle distance is computed directly from pickup and drop-off WGS84 coordinates $(\\phi, \\lambda)$ using the Haversine formula with Earth's mean radius $R = 6371\\text{ km}$:\n\n$$d = 2 R \\arcsin\\left(\\sqrt{\\sin^2\\left(\\frac{\\phi_2 - \\phi_1}{2}\\right) + \\cos(\\phi_1)\\cos(\\phi_2)\\sin^2\\left(\\frac{\\lambda_2 - \\lambda_1}{2}\\right)}\\right)$$\n\nWeather shifts delays in two ways at once: heavy rain lowers travel velocity directly while also pushing more trips into congested road conditions, stretching the upper quartile of delivery times.\n\n## Model Comparison: Linear vs Tree Ensembles\n\nThree regressors were trained on an identical 80/20 split using the same `ColumnTransformer` preprocessing (standardized numeric features and one-hot encoded traffic, weather, and vehicle categories). Beyond MAE, RMSE, and $R^2$, each model is judged on operational SLA accuracy: how often the predicted ETA lands within $\\pm 5$ minutes of actual drop-off.\n\n| Model | MAE (mins) | RMSE (mins) | R2 | Within +-5 Min SLA |\n| :--- | :---: | :---: | :---: | :---: |\n| Ridge Regression | 3.648 | 4.783 | 0.8850 | 74.40% |\n| Random Forest Regressor | 3.488 | 4.707 | 0.8887 | 76.70% |\n| **LightGBM Regressor** | **2.994** | **3.924** | **0.9226** | **81.00%** |\n\n<p align=\"center\">\n  <img src=\"assets/model-benchmark-comparison.png\" alt=\"Model Benchmark Comparison\" width=\"740\">\n</p>\n\nRidge Regression misses multiplicative speed penalties, such as cars losing far more speed in gridlock than motorcycles or scooters. LightGBM captures those interaction effects, trimming MAE by nearly 18% over the linear baseline (from 3.648 minutes down to 2.994 minutes) and lifting $\\pm 5$-minute SLA compliance to 81.00%.\n\n## How Traffic Congestion Drives Prediction Errors\n\nEven with strong overall calibration, errors do not stay flat across every road state. On the 1,000 holdout orders, LightGBM residual spread stays centered near zero overall, but prediction uncertainty widens on longer trips past 50 minutes where traffic lights, parking, and building handoff delays add unavoidable variance.\n\n<p align=\"center\">\n  <img src=\"assets/residual-diagnostics.png\" alt=\"LightGBM Residual Diagnostics\" width=\"760\">\n</p>\n\nBreaking holdout errors down by `traffic_density` highlights where dispatch buffers matter most:\n\n| Traffic Density | Holdout Orders | Mean Actual ETA | LightGBM MAE | Within +-5 Min SLA |\n| :--- | :---: | :---: | :---: | :---: |\n| Low | 206 | 24.67 mins | 2.67 mins | 84.95% |\n| Medium | 315 | 28.47 mins | 2.83 mins | 81.27% |\n| High | 333 | 31.56 mins | 3.11 mins | 81.08% |\n| Jam | 146 | 40.71 mins | 3.54 mins | 74.66% |\n\nIn `Low` traffic, nearly 85% of arrivals fall within 5 minutes of the predicted ETA. Under `Jam` conditions, mean arrival climbs to 40.71 minutes and SLA accuracy drops to 74.66%, signaling where customer-facing ETA ranges need wider confidence padding.\n\n## Pipeline Flow & Feature Notes\n\n<p align=\"center\">\n  <img src=\"assets/pipeline-architecture.png\" alt=\"Delivery ETA Pipeline Architecture\" width=\"800\">\n</p>\n\nInside the LightGBM trees, trip distance (`haversine_distance_km`) and kitchen preparation lead time (`prep_time_mins`) account for the majority of splits. Concurrent multi-order batching (`multiple_deliveries`), courier rating, order hour, and severe congestion (`traffic_density_Jam`) supply the key adjustment signals around that baseline travel estimate.\n\n<p align=\"center\">\n  <img src=\"assets/feature-importance.png\" alt=\"LightGBM Feature Importance\" width=\"640\">\n</p>\n\n<details>\n<summary>Full 16-column dataset schema (5,000 orders)</summary>\n\n<br>\n\n| Feature Attribute | Data Type | Domain Description |\n| :--- | :--- | :--- |\n| order_id | Integer | Unique delivery order identifier |\n| restaurant_lat | Float | Pickup merchant latitude in WGS84 degrees |\n| restaurant_lon | Float | Pickup merchant longitude in WGS84 degrees |\n| delivery_lat | Float | Customer drop-off latitude in WGS84 degrees |\n| delivery_lon | Float | Customer drop-off longitude in WGS84 degrees |\n| haversine_distance_km | Float | Great-circle distance between pickup and drop-off (km) |\n| order_hour | Integer | Hour of order placement (0 to 23) |\n| is_weekend | Binary | Weekend indicator (1 = Saturday or Sunday, 0 = Weekday) |\n| is_peak_hour | Binary | Mealtime rush indicator for hours 11 to 13 and 18 to 20 |\n| weather_condition | Categorical | Weather regime at dispatch (Clear, Cloudy, Rain, Heavy Rain) |\n| traffic_density | Categorical | Road congestion level (Low, Medium, High, Jam) |\n| vehicle_type | Categorical | Courier transport mode (Motorcycle, Scooter, Car) |\n| driver_rating | Float | Historical courier reliability score (3.70 to 5.00) |\n| prep_time_mins | Float | Merchant order preparation duration before pickup (minutes) |\n| multiple_deliveries | Integer | Concurrent batched orders carried by the courier (0, 1, or 2) |\n| delivery_time_mins | Float | Target total delivery duration from order to drop-off (minutes) |\n\n</details>\n\n## License\n\nMIT: [LICENSE](LICENSE)\n"
+    },
+    {
+      "path": "requirements.txt",
+      "sha": null,
+      "content_sha256": "796ea9d59541d1c04e78f11f15b5553e90dd263e241e0aa6a7a32a8e1c7d705e",
+      "score": 85,
+      "content": "numpy>=1.24.0\npandas>=2.0.0\nscikit-learn>=1.3.0\nlightgbm>=4.0.0\nmatplotlib>=3.7.0\nseaborn>=0.12.0\njoblib>=1.3.0\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-06T14:32:44.670440+00:00"
+}
