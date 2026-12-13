@@ -1,0 +1,72 @@
+{
+  "canonical_source": "github:RocketChat/packer-configs",
+  "repo": "RocketChat/packer-configs",
+  "revision_sha": "ca371b33064afaba1f7867d24275e4f56b7afaf4",
+  "default_branch": "main",
+  "pushed_at": "2024-11-21T12:36:02Z",
+  "repo_updated_at": "2025-04-04T03:36:38Z",
+  "license": null,
+  "topics": [
+    "aws",
+    "github-actions"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": ".github/workflows/build_images.yml",
+      "sha": null,
+      "content_sha256": "cd70d076a2d34809549b03e95f06c570872cf7ddeef7b074496b0d55f53e94bd",
+      "score": 126,
+      "content": "name: Build Marketplace Images (AWS/DigitalOcean)\n\non:\n  workflow_call:\n    inputs:\n      tag:\n        required: true\n        type: string\n      source:\n        required: false\n        type: string\n        default: amazon-ebs.aws-ami,digitalocean.do-marketplace\n    secrets:\n      github-token:\n        required: true\n      digitalocean-token:\n        required: true\n      aws-secret-key:\n        required: true\n      aws-key-id:\n        required: true\n\nenv:\n  PACKER_REPO: RocketChat/rocketchat-packer\n  TESTS_REPO: debdutdeb/rocket.chat.tests\n\njobs:\n  build-aws:\n    runs-on: ubuntu-latest\n    if: ${{ contains(inputs.source, 'amazon-ebs.aws-ami') }}\n    steps:\n      - name: Build AWS image\n        uses: RocketChat/packer-configs@main\n        with:\n          aws-key-id: ${{ secrets.aws-key-id }}\n          aws-secret-key: ${{ secrets.aws-secret-key }}\n          tag: ${{ inputs.tag }}\n          source: amazon-ebs.aws-ami\n\n  is-aws-working:\n    runs-on: ubuntu-latest\n    needs:\n      - build-aws\n    steps:\n      - name: Clone test repository\n        uses: actions/checkout@v3\n        with:\n          repository: ${{ env.TESTS_REPO }}\n          submodules: true\n          path: tests\n\n      - name: Verify aws ami\n        shell: bash\n        env:\n          AWS_DEFAULT_REGION: us-east-1\n          AWS_SECRET_ACCESS_KEY: ${{ secrets.aws-secret-key }}\n          AWS_ACCESS_KEY_ID: ${{ secrets.aws-key-id }}\n          ROCKETCHAT_MAX_ATTEMPTS: \"250\"\n        run: |\n          sudo apt install jq jo -y\n          ami_id=$(aws ec2 describe-images --region us-east-1 --filters \"Name=creation-date,Values=\"$(date '+%Y-%m-%d')\"*\" --filters ${{ format('Name=name,Values=rocket-chat-{0}*', inputs.tag) }} --output text --query 'Images[0].ImageId')\n          group_id=$(aws ec2 create-security-group --description \"rocket.chat ${{ inputs.tag }}\" --group-name bats-${{ inputs.tag }} --query GroupId --output text)\n          aws ec2 authorize-security-group-ingress --group-id $group_id --protocol tcp --port '0-65535' --cidr '0.0.0.0/0'\n          instance_id=$(aws ec2 run-instances --count 1 --image-id $ami_id --instance-type t2.medium --security-group-ids $group_id --query 'Instances[0].InstanceId' --output text)\n          aws ec2 wait instance-running --instance-id $instance_id\n          rocketchat_host_public_ip=$(aws ec2 describe-instances --instance-id $instance_id --query \"Reservations[0].Instances[0].PublicIpAddress\" --output text)\n          [[ -n \"$rocketchat_host_public_ip\" ]]\n          export ROCKETCHAT_TAG=\"${{ inputs.tag }}\"\n          export ROCKETCHAT_URL=\"http://${rocketchat_host_public_ip}:3000\"\n          cd tests && . _.bash && bats api_basic/ || status=$?\n          aws ec2 terminate-instances --instance-ids \"$instance_id\"\n          aws ec2 wait instance-terminated --instance-id $instance_id\n          aws ec2 delete-security-group --group-id $group_id\n          exit $status\n    \n  build-digitalocean:\n    runs-on: ubuntu-latest\n    if: ${{ contains(inputs.source, 'digitalocean.do-marketplace') }}\n    steps:\n      - name: Build DigitalOcean image\n        uses: RocketChat/packer-configs@main\n        with:\n          digitalocean-token: ${{ secrets.digitalocean-token }}\n          tag: ${{ inputs.tag }}\n          source: digitalocean.do-marketplace \n\n  is-digitalocean-working:\n    needs:\n      - build-digitalocean\n    runs-on: ubuntu-latest\n    steps:\n      - name: Clone test repository\n        uses: actions/checkout@v3\n        with:\n          repository: ${{ env.TESTS_REPO }}\n          submodules: true\n          path: tests\n\n      - name: Verify digitalocean image\n        shell: bash\n        env:\n          ROCKETCHAT_MAX_ATTEMPTS: \"250\"\n          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.digitalocean-token }}\n        run: |\n          wget https://github.com/digitalocean/doctl/releases/download/v1.84.0/doctl-1.84.0-linux-amd64.tar.gz && \n            tar xf doctl-1.84.0-linux-amd64.tar.gz &&\n            sudo mv doctl /usr/local/bin\n          sudo apt-get install --no-install-recommends jq jo -y\n          image_id=$(doctl compute snapshot ls --format ID --no-header \"rocket-chat-${{ inputs.tag }}-*\" | tail -1)\n          rocketchat_host_public_ip=$(doctl compute droplet create --image \"$image_id\" --size s-2vcpu-4gb --region blr1 --format PublicIPv4 --no-header --wait bats-${{ inputs.tag }})\n          [[ -n \"$rocketchat_host_public_ip\" ]]\n          export ROCKETCHAT_URL=\"http://${rocketchat_host_public_ip}:3000\"\n          export ROCKETCHAT_TAG=${{ inputs.tag }}\n          cd tests && . _.bash && bats api_basic/ || status=$?\n          doctl compute droplet delete bats-${{ inputs.tag }} --force\n          exit $status\n\n  create-github-release:\n    needs:\n      - is-digitalocean-working\n      - is-aws-working\n    runs-on: ubuntu-latest\n    steps:\n      - name: Create release\n        uses: softprops/action-gh-release@v1\n        with:\n          repository: ${{ env.PACKER_REPO }}\n          token: ${{ secrets.github-token }}\n          name: ${{ inputs.tag }}\n          tag_name: ${{ inputs.tag }}\n          body: ${{ format('https://github.com/RocketChat/Rocket.Chat/releases/{0}', inputs.tag) }}\n          draft: false\n\n  update-digitalocean-marketplace-listing:\n    needs:\n      - is-digitalocean-working\n    runs-on: ubuntu-latest\n    steps:\n      - name: Update marketplace listing\n        shell: bash\n        env:\n          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.digitalocean-token }}\n        run: |\n          wget https://github.com/digitalocean/doctl/releases/download/v1.84.0/doctl-1.84.0-linux-amd64.tar.gz && \n            tar xf doctl-1.84.0-linux-amd64.tar.gz &&\n            sudo mv doctl /usr/local/bin\n\n          sudo apt-get install jo --no-install-recommends -y\n          image_id=\"$(doctl compute snapshot list --format ID 'rocket-chat-${{ inputs.tag }}-*' --no-header | tail -1)\" # TODO: get it out of packer\n\n          # TODO: add software versions array\n          payload=\"$(jo reasonForUpdate='new release' imageId=$image_id version=${{ inputs.tag }} releaseNotes='https://github.com/RocketChat/packer-configs/releases/${{ inputs.tag }}')\"\n\n          echo \"payload: $payload\"\n\n          curl -XPATCH https://api.digitalocean.com/api/v1/vendor-portal/apps/5cbf905da6e1a17be804b006/versions/${{ inputs.tag }} -d \"$payload\" -H \"Authorization: Bearer $DIGITALOCEAN_ACCESS_TOKEN\"\n\n\n\n"
+    },
+    {
+      "path": ".github/workflows/manual-build.yml",
+      "sha": null,
+      "content_sha256": "0dddf16c02333deca7745aa045f1e0ef9f59b4a7f8648adf2db933c0ec41ffc5",
+      "score": 126,
+      "content": "name: Manually build both images and test\n\non:\n  workflow_dispatch:\n    inputs:\n      tag:\n        type: string\n        required: true\n      platform:\n        type: choice\n        options:\n          - AWS\n          - DigitalOcean\n          - Both\n\n\njobs:\n  detect-source:\n    runs-on: ubuntu-latest\n    outputs:\n      source: ${{ steps._id.outputs.source }}\n    steps:\n      - id: _id\n        shell: bash\n        run: |\n          source=\n          case \"${{ inputs.platform }}\" in\n            \"AWS\") source=\"amazon-ebs.aws-ami\" ;;\n            \"DigitalOcean\") source=\"digitalocean.do-marketplace\" ;;\n            \"Both\") source=\"amazon-ebs.aws-ami,digitalocean.do-marketplace\" ;;\n          esac\n\n          echo \"source: $source\"\n          echo \"source=$source\" >> $GITHUB_OUTPUT\n  do:\n    uses: ./.github/workflows/build_images.yml\n    needs: [ detect-source ]\n    with:\n      tag: ${{ inputs.tag }}\n      source: ${{ needs.detect-source.outputs.source }}\n    secrets:\n      github-token: ${{ secrets.GH_TOKEN_PERSONAL }}\n      digitalocean-token: ${{ secrets.DO_TOKEN }}\n      aws-secret-key: ${{secrets.AWS_SECRET_KEY }}\n      aws-key-id: ${{secrets.AWS_KEY_ID}}\n"
+    },
+    {
+      "path": "action.yml",
+      "sha": null,
+      "content_sha256": "f75b65c7dce6bf04135f9719ef6b2d809fbd602413a224cba09ae98ef128ba04",
+      "score": 117,
+      "content": "name: Build marketplace images\ndescription: |\n  Building disk images for\n    1. DigitalOcean\n    2. AWS (AMI)\n    .. and more\n\n\ninputs:\n  tag:\n    description: |\n      Rocket.Chat version tag\n    required: true\n  digitalocean-token:\n    required: false\n    description: DigitalOcean token\n  aws-key-id:\n    required: false\n    description: AWS key id\n  aws-secret-key:\n    required: false\n    description: AWS secret key\n  source:\n    description: Packer source\n    required: true\n\nruns:\n  using: composite\n  steps:\n    - name: Check if we should run this action or not\n      shell: bash\n      run: |\n        passed_tag=${{ inputs.tag }}\n        echo \"passed_tag: $passed_tag\"\n        current_released=$(\n            git -c 'versionsort.suffix=-' ls-remote -t --exit-code --refs --sort=-v:refname \"https://github.com/RocketChat/rocketchat-packer\" '*' |\n            awk -F/ '{ print $NF; exit }'\n        )\n        echo \"current_released: $current_released\"\n        is_gt() {\n          local v1=(${1//./ })\n          local v2=(${2//./ })\n          (( ${v1[0]} > ${v2[0]} )) && return 0\n          (( ${v1[1]} > ${v2[1]} )) && return 0\n          (( ${v1[2]} > ${v2[2]} )) && return 0\n          return 1\n        }\n        is_gt $passed_tag $current_released\n\n    - name: Checkout repository\n      uses: actions/checkout@v2\n      with:\n        repository: RocketChat/rocketchat-packer\n\n    - name: Validate template\n      uses: hashicorp/packer-github-actions@master\n      with:\n        command: validate\n        arguments: -syntax-only\n        target: config.pkr.hcl\n\n    - name: Initialize plugins\n      uses: hashicorp/packer-github-actions@master\n      with:\n        command: init\n        target: config.pkr.hcl\n\n    - name: Build images\n      uses: hashicorp/packer-github-actions@master\n      with:\n        command: build\n        arguments: ${{ format('-color=false -on-error=cleanup -only={0}', inputs.source) }}\n        target: config.pkr.hcl\n      env:\n        PACKER_LOG: '1'\n        PKR_VAR_rocketchat_version: ${{ inputs.tag }}\n        PKR_VAR_do_token: ${{ inputs.digitalocean-token }}\n        PKR_VAR_aws_key_id: ${{ inputs.aws-key-id }}\n        PKR_VAR_aws_secret_key: ${{ inputs.aws-secret-key }}\n\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "b40e4594218cca122bbcb9e6f06e4014e933100e38dfcb9ad56b15ea68af6966",
+      "score": 100,
+      "content": "# stuff that uses packer\n"
+    },
+    {
+      "path": "scripts/motd.sh",
+      "sha": null,
+      "content_sha256": "69adc43cb74ca7f68eda096b014f17c262c9d1e8ff285e2b06c2cdad0d6d027f",
+      "score": 33,
+      "content": "#!/bin/bash\n\nprintf \"##################################################################################################################################################################\nRocket.Chat is the leading open source team chat software solution. Free, unlimited and completely customizable with on-premises and SaaS cloud hosting.\nReplace email, HipChat & Slack with the ultimate team chat software solution.\n\nThis Rocket.Chat image uses docker under the hood. To learn more, please read our docker documentation - https://docs.rocket.chat/deploy/prepare-for-your-deployment/rapid-deployment-methods/docker-and-docker-compose\n\nYou can find the compose project in \\$HOME/rocketchat directory.\n  \nLooking for how to use Rocket.Chat? Be sure to check our docs: https://docs.rocket.chat\nNeed some help? Join our community forums https://forums.rocket.chat and https://open.rocket.chat\n##################################################################################################################################################################\n\"\n"
+    },
+    {
+      "path": "scripts/01-start-containers.sh",
+      "sha": null,
+      "content_sha256": "16ef587da8d31abb49d88f39c0d5b3d73ddf6a710dd8135676d9c0bf38e11c43",
+      "score": 33,
+      "content": "#!/bin/bash\n\nreadonly ip_address=\"$(curl ipinfo.io/ip)\"\nreadonly root_url=\"http://${ip_address}:3000\"\n\nif [[ -d /root/rocketchat ]]; then readonly edit_file=\"/root/rocketchat/.env\"; else readonly edit_file=\"/home/ubuntu/rocketchat/.env\"; fi\nprintf \"ROOT_URL=%s\" \"$root_url\" >> \"$edit_file\"\n\ncd \"$(dirname \"$edit_file\")\" && sudo docker compose up -d\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-13T20:05:24.716245+00:00"
+}

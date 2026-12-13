@@ -1,0 +1,200 @@
+{
+  "canonical_source": "github:trailofbits/anchor-coverage",
+  "repo": "trailofbits/anchor-coverage",
+  "revision_sha": "c624d27f25c2a8eadc48cb5da904f90db697ee83",
+  "default_branch": "main",
+  "pushed_at": "2026-12-12T22:56:35Z",
+  "repo_updated_at": "2026-10-27T13:46:58Z",
+  "license": "AGPL-3.0",
+  "topics": [
+    "anchor",
+    "coverage",
+    "solana",
+    "testing"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "fixtures/retry/package.json",
+      "sha": null,
+      "content_sha256": "86249dea8ead0d67ab73c80f2ec818f1da862dd3fdfdcab1eaa0cf7b2dd3886f",
+      "score": 234,
+      "content": "{\n  \"name\": \"retry\",\n  \"version\": \"0.0.0\",\n  \"main\": \"index.js\",\n  \"types\": \"index.d.ts\"\n}\n"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha": null,
+      "content_sha256": "00da7450f2c857fce0233d040a30e3330bed2485e20ee4b8168399a1445bb417",
+      "score": 198,
+      "content": "name: CI\n\non:\n  merge_group:\n  pull_request:\n  schedule:\n    - cron: \"0 3 * * tue\"\n  workflow_dispatch:\n\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\n\nenv:\n  CARGO_TERM_COLOR: always\n\npermissions:\n  contents: read\n\njobs:\n  check-up-to-dateness:\n    outputs:\n      is-up-to-date: ${{ steps.main.outputs.is-up-to-date }}\n\n    runs-on: ubuntu-latest\n\n    steps:\n      - id: main\n        uses: trailofbits/check-up-to-dateness@v2\n\n  test:\n    needs: [check-up-to-dateness]\n\n    if: needs.check-up-to-dateness.outputs.is-up-to-date != 'true'\n\n    strategy:\n      fail-fast: ${{ github.event_name == 'merge_group' }}\n      matrix:\n        environment: [ubuntu-latest, macos-latest]\n        anchor-version: [0.32.1]\n\n    runs-on: ${{ matrix.environment }}\n\n    defaults:\n      run:\n        shell: bash\n\n    env:\n      GROUP_RUNNER: target.'cfg(all())'.runner = 'group-runner'\n\n    steps:\n      - name: Free up space on Ubuntu\n        if: ${{ matrix.environment == 'ubuntu-latest' }}\n        run: |\n          # https://github.com/actions/runner-images/issues/2606#issuecomment-772683150\n          # du -sh /usr/*/* 2>/dev/null | sort -h || true\n          sudo rm -rfv /usr/lib/google-cloud-sdk | grep . >/dev/null\n          sudo rm -rfv /usr/lib/jvm              | grep . >/dev/null\n          sudo rm -rfv /usr/local/julia*         | grep . >/dev/null\n          sudo rm -rfv /usr/share/az_*           | grep . >/dev/null\n          sudo rm -rfv /usr/share/dotnet         | grep . >/dev/null\n          sudo rm -rfv /usr/share/miniconda      | grep . >/dev/null\n          sudo rm -rfv /usr/share/swift          | grep . >/dev/null\n\n      - name: Free up space on macOS\n        if: ${{ matrix.environment == 'macos-latest' }}\n        run: |\n          # https://github.com/actions/runner-images/issues/2840#issuecomment-2334584217\n          # du -sh /*/* 2>/dev/null | sort -h || true\n          echo /Applications/Xcode* | sort | head -n1 | xargs rm -rfv | grep . >/dev/null\n\n      - uses: actions/checkout@v7\n\n      - uses: actions/cache@v6\n        with:\n          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}\n          path: |\n            ~/.avm\n            ~/.cargo/bin/\n            ~/.cargo/registry/index/\n            ~/.cargo/registry/cache/\n            ~/.cargo/git/db/\n            ~/.dylint_drivers/\n            ~/.rustup/toolchains/\n            target/dylint/\n\n      - name: Rustup\n        run: rustup update\n\n      - name: Install Anchor prerequisites on Ubuntu\n        if: ${{ matrix.environment == 'ubuntu-latest' }}\n        run: |\n          sudo apt update\n          sudo apt install libudev-dev\n\n      - name: Install Anchor prerequisites on macOS\n        if: ${{ matrix.environment == 'macos-latest' }}\n        run: |\n          brew install coreutils llvm protobuf\n          # smoelius: ~/lib is one of the directories `librocksdb-sys`'s build script checks\n          # for libclang.dylib.\n          mkdir ~/lib\n          ln -s /opt/homebrew/opt/llvm/lib/libclang.dylib ~/lib/libclang.dylib\n\n      # smoelius: https://www.anchor-lang.com/docs/installation\n      - name: Install Anchor\n        run: |\n          mkdir ~/.config/solana\n          cp etc/rfc8032_test_vector.json ~/.config/solana/id.json\n          if [[ \"$(anchor --version)\" != 'anchor-cli ${{ matrix.anchor-version }}' ]]; then\n            cargo install --git https://github.com/coral-xyz/anchor --tag v${{ matrix.anchor-version }} anchor-cli --force\n          fi\n\n      - uses: taiki-e/install-action@v2.87.31\n        with:\n          tool: cargo-hack, cargo-udeps\n\n      - name: Install tools\n        run: |\n          rustup +nightly component add clippy rustfmt\n          cargo install cargo-dylint dylint-link || true\n          cargo install cargo-nested             || true\n          cargo install group-runner             || true\n\n      - name: Fetch dependencies\n        run: cargo nested fetch\n\n      - name: Build\n        run: cargo build\n\n      - name: Sanity test fixtures\n        run: scripts/anchor_test_fixtures.sh\n\n      - name: Test\n        run: |\n          cargo test --config \"$GROUP_RUNNER\"\n\n  all-checks:\n    needs: [test]\n\n    # smoelius: From \"Defining prerequisite jobs\"\n    # (https://docs.github.com/en/actions/using-jobs/using-jobs-in-a-workflow#defining-prerequisite-jobs):\n    # > If you would like a job to run even if a job it is dependent on did not succeed, use the\n    # > `always()` conditional expression in `jobs.<job_id>.if`.\n    if: ${{ always() }}\n\n    runs-on: ubuntu-latest\n\n    steps:\n      - name: Check results\n        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}\n        run: exit 1\n"
+    },
+    {
+      "path": "fixtures/external_call/package.json",
+      "sha": null,
+      "content_sha256": "0a954ce7a3cb3bc8e85b583aba29fbbf6012daf33211643800b8302dd18c8b9d",
+      "score": 176,
+      "content": "{\n  \"license\": \"ISC\",\n  \"scripts\": {\n    \"lint:fix\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" -w\",\n    \"lint\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" --check\"\n  },\n  \"dependencies\": {\n    \"@coral-xyz/anchor\": \"^0.32.1\"\n  },\n  \"devDependencies\": {\n    \"chai\": \"^6.2.2\",\n    \"mocha\": \"^11.7.6\",\n    \"retry\": \"file:../retry\",\n    \"ts-mocha\": \"^10.0.0\",\n    \"@types/bn.js\": \"^5.2.0\",\n    \"@types/chai\": \"^5.2.3\",\n    \"@types/mocha\": \"^10.0.10\",\n    \"typescript\": \"^6.0.3\",\n    \"prettier\": \"^3.9.4\"\n  }\n}\n"
+    },
+    {
+      "path": "fixtures/basic/package.json",
+      "sha": null,
+      "content_sha256": "0a954ce7a3cb3bc8e85b583aba29fbbf6012daf33211643800b8302dd18c8b9d",
+      "score": 176,
+      "content": "{\n  \"license\": \"ISC\",\n  \"scripts\": {\n    \"lint:fix\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" -w\",\n    \"lint\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" --check\"\n  },\n  \"dependencies\": {\n    \"@coral-xyz/anchor\": \"^0.32.1\"\n  },\n  \"devDependencies\": {\n    \"chai\": \"^6.2.2\",\n    \"mocha\": \"^11.7.6\",\n    \"retry\": \"file:../retry\",\n    \"ts-mocha\": \"^10.0.0\",\n    \"@types/bn.js\": \"^5.2.0\",\n    \"@types/chai\": \"^5.2.3\",\n    \"@types/mocha\": \"^10.0.10\",\n    \"typescript\": \"^6.0.3\",\n    \"prettier\": \"^3.9.4\"\n  }\n}\n"
+    },
+    {
+      "path": "fixtures/external_call/Cargo.toml",
+      "sha": null,
+      "content_sha256": "7f80c25cd9b575ae76a488ad4006d8e00c7603ca092942bb7e075df19aaa1867",
+      "score": 176,
+      "content": "[workspace]\nmembers = [\"programs/*\"]\nresolver = \"2\"\n\n[profile.release]\ndebug = true\nopt-level = 0\noverflow-checks = true\nlto = \"fat\"\ncodegen-units = 1\n\n[profile.release.build-override]\nopt-level = 3\nincremental = false\ncodegen-units = 1\n\n[workspace.lints.rust]\ndeprecated = \"allow\"\nunexpected_cfgs = \"allow\"\n"
+    },
+    {
+      "path": "fixtures/basic/Cargo.toml",
+      "sha": null,
+      "content_sha256": "7d04d22083b073d8b2469e59752531216bc731c687e0428e09327990419da1fe",
+      "score": 176,
+      "content": "[workspace]\nmembers = [\"programs/*\"]\nresolver = \"2\"\n\n[profile.release]\ndebug = true\noverflow-checks = true\nlto = \"fat\"\ncodegen-units = 1\n\n[profile.release.build-override]\nopt-level = 3\nincremental = false\ncodegen-units = 1\n\n[workspace.lints.rust]\ndeprecated = \"allow\"\nunexpected_cfgs = \"allow\"\n"
+    },
+    {
+      "path": "fixtures/multiple_programs/Cargo.toml",
+      "sha": null,
+      "content_sha256": "7d04d22083b073d8b2469e59752531216bc731c687e0428e09327990419da1fe",
+      "score": 176,
+      "content": "[workspace]\nmembers = [\"programs/*\"]\nresolver = \"2\"\n\n[profile.release]\ndebug = true\noverflow-checks = true\nlto = \"fat\"\ncodegen-units = 1\n\n[profile.release.build-override]\nopt-level = 3\nincremental = false\ncodegen-units = 1\n\n[workspace.lints.rust]\ndeprecated = \"allow\"\nunexpected_cfgs = \"allow\"\n"
+    },
+    {
+      "path": "fixtures/multiple_programs/package.json",
+      "sha": null,
+      "content_sha256": "0a954ce7a3cb3bc8e85b583aba29fbbf6012daf33211643800b8302dd18c8b9d",
+      "score": 176,
+      "content": "{\n  \"license\": \"ISC\",\n  \"scripts\": {\n    \"lint:fix\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" -w\",\n    \"lint\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" --check\"\n  },\n  \"dependencies\": {\n    \"@coral-xyz/anchor\": \"^0.32.1\"\n  },\n  \"devDependencies\": {\n    \"chai\": \"^6.2.2\",\n    \"mocha\": \"^11.7.6\",\n    \"retry\": \"file:../retry\",\n    \"ts-mocha\": \"^10.0.0\",\n    \"@types/bn.js\": \"^5.2.0\",\n    \"@types/chai\": \"^5.2.3\",\n    \"@types/mocha\": \"^10.0.10\",\n    \"typescript\": \"^6.0.3\",\n    \"prettier\": \"^3.9.4\"\n  }\n}\n"
+    },
+    {
+      "path": "fixtures/multiple_test_configs/package.json",
+      "sha": null,
+      "content_sha256": "0a954ce7a3cb3bc8e85b583aba29fbbf6012daf33211643800b8302dd18c8b9d",
+      "score": 176,
+      "content": "{\n  \"license\": \"ISC\",\n  \"scripts\": {\n    \"lint:fix\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" -w\",\n    \"lint\": \"prettier */*.js \\\"*/**/*{.js,.ts}\\\" --check\"\n  },\n  \"dependencies\": {\n    \"@coral-xyz/anchor\": \"^0.32.1\"\n  },\n  \"devDependencies\": {\n    \"chai\": \"^6.2.2\",\n    \"mocha\": \"^11.7.6\",\n    \"retry\": \"file:../retry\",\n    \"ts-mocha\": \"^10.0.0\",\n    \"@types/bn.js\": \"^5.2.0\",\n    \"@types/chai\": \"^5.2.3\",\n    \"@types/mocha\": \"^10.0.10\",\n    \"typescript\": \"^6.0.3\",\n    \"prettier\": \"^3.9.4\"\n  }\n}\n"
+    },
+    {
+      "path": "fixtures/multiple_test_configs/Cargo.toml",
+      "sha": null,
+      "content_sha256": "7d04d22083b073d8b2469e59752531216bc731c687e0428e09327990419da1fe",
+      "score": 176,
+      "content": "[workspace]\nmembers = [\"programs/*\"]\nresolver = \"2\"\n\n[profile.release]\ndebug = true\noverflow-checks = true\nlto = \"fat\"\ncodegen-units = 1\n\n[profile.release.build-override]\nopt-level = 3\nincremental = false\ncodegen-units = 1\n\n[workspace.lints.rust]\ndeprecated = \"allow\"\nunexpected_cfgs = \"allow\"\n"
+    },
+    {
+      "path": "fixtures/multiple_programs/programs/bar/Cargo.toml",
+      "sha": null,
+      "content_sha256": "30c296773c842a23a16db3ef02b561a60d3d205bb5ffe755f6e5e82c4af3d567",
+      "score": 172,
+      "content": "[package]\nname = \"bar\"\nversion = \"0.1.0\"\ndescription = \"Created with Anchor\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\", \"lib\"]\nname = \"bar\"\n\n[features]\ndefault = []\ncpi = [\"no-entrypoint\"]\nno-entrypoint = []\nno-idl = []\nno-log-ix-name = []\nidl-build = [\"anchor-lang/idl-build\"]\n\n[dependencies]\nanchor-lang = \"0.32.1\"\n\n[lints]\nworkspace = true\n"
+    },
+    {
+      "path": "fixtures/multiple_programs/programs/foo/Cargo.toml",
+      "sha": null,
+      "content_sha256": "b590d8be1714fd5c8541dd75d0c9cdc4248e7ee5723210de6e612800768571bc",
+      "score": 172,
+      "content": "[package]\nname = \"foo\"\nversion = \"0.1.0\"\ndescription = \"Created with Anchor\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\", \"lib\"]\nname = \"foo\"\n\n[features]\ndefault = []\ncpi = [\"no-entrypoint\"]\nno-entrypoint = []\nno-idl = []\nno-log-ix-name = []\nidl-build = [\"anchor-lang/idl-build\"]\n\n[dependencies]\nanchor-lang = \"0.32.1\"\n\n[lints]\nworkspace = true\n"
+    },
+    {
+      "path": "fixtures/external_call/programs/external_call/Cargo.toml",
+      "sha": null,
+      "content_sha256": "5f0eb676c54accaaaa959cd4c5c05ec1eba383a243cdd370fd85a9393307023e",
+      "score": 172,
+      "content": "[package]\nname = \"external_call\"\nversion = \"0.1.0\"\ndescription = \"Created with Anchor\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\", \"lib\"]\nname = \"external_call\"\n\n[features]\ndefault = []\ncpi = [\"no-entrypoint\"]\nno-entrypoint = []\nno-idl = []\nno-log-ix-name = []\nidl-build = [\"anchor-lang/idl-build\"]\n\n[dependencies]\nanchor-lang = \"0.32.1\"\n\n[lints]\nworkspace = true\n"
+    },
+    {
+      "path": "fixtures/multiple_test_configs/programs/multiple_test_configs/Cargo.toml",
+      "sha": null,
+      "content_sha256": "a2892980aedafdbfa9032a320a0d5c229154da16549b5c7615d25064dc6cd335",
+      "score": 172,
+      "content": "[package]\nname = \"multiple_test_configs\"\nversion = \"0.1.0\"\ndescription = \"Created with Anchor\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\", \"lib\"]\nname = \"multiple_test_configs\"\n\n[features]\ndefault = []\ncpi = [\"no-entrypoint\"]\nno-entrypoint = []\nno-idl = []\nno-log-ix-name = []\nidl-build = [\"anchor-lang/idl-build\"]\n\n[dependencies]\nanchor-lang = \"0.32.1\"\n\n[lints]\nworkspace = true\n"
+    },
+    {
+      "path": "fixtures/basic/programs/basic/Cargo.toml",
+      "sha": null,
+      "content_sha256": "d7727f37be193f671f5def1faaa536d22c384f3ab77eb6e9e2f57ba6528607c3",
+      "score": 172,
+      "content": "[package]\nname = \"basic\"\nversion = \"0.1.0\"\ndescription = \"Created with Anchor\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\", \"lib\"]\nname = \"basic\"\n\n[features]\ndefault = []\ncpi = [\"no-entrypoint\"]\nno-entrypoint = []\nno-idl = []\nno-log-ix-name = []\nidl-build = [\"anchor-lang/idl-build\"]\n\n[dependencies]\nanchor-lang = \"0.32.1\"\n\n[lints]\nworkspace = true\n"
+    },
+    {
+      "path": "tests/ci.rs",
+      "sha": null,
+      "content_sha256": "d4304f910ce753c3d7dcc8b71b16acd811fbd956dd4905e0916089403222cee1",
+      "score": 165,
+      "content": "use assert_cmd::Command;\nuse regex::Regex;\nuse std::{env::remove_var, ffi::OsStr, fs::read_to_string, path::Path};\nuse walkdir::WalkDir;\n\n#[ctor::ctor(unsafe)]\nfn initialize() {\n    unsafe {\n        remove_var(\"CARGO_TERM_COLOR\");\n    }\n}\n\n#[test]\nfn clippy() {\n    Command::new(\"cargo\")\n        .args([\n            // smoelius: I think the Anchor fixtures do not like having `cargo +nightly clippy` run\n            // on them.\n            // \"+nightly\",\n            \"clippy\",\n            \"--all-features\",\n            \"--all-targets\",\n            \"--offline\",\n            \"--\",\n            \"--deny=warnings\",\n        ])\n        .assert()\n        .success();\n}\n\n#[test]\nfn dylint() {\n    Command::new(\"cargo\")\n        .args([\"dylint\", \"--all\", \"--\", \"--all-features\", \"--all-targets\"])\n        .env(\"DYLINT_RUSTFLAGS\", \"--deny warnings\")\n        .assert()\n        .success();\n}\n\n#[test]\nfn fixtures_test_for_initialization_repeatedly() {\n    for result in WalkDir::new(\"fixtures\")\n        .into_iter()\n        .filter_entry(|entry| entry.file_name() != \"target\")\n    {\n        let entry = result.unwrap();\n        let path = entry.path();\n        if path.extension() != Some(OsStr::new(\"ts\")) {\n            continue;\n        }\n        if path.parent().and_then(Path::file_name) != Some(OsStr::new(\"tests\")) {\n            continue;\n        }\n        let contents = read_to_string(path).unwrap();\n        assert!(contents.lines().any(|line| line.trim()\n            == \"const tx = await retry(() => program.methods.initialize().rpc());\"));\n    }\n}\n\n#[test]\nfn fmt() {\n    Command::new(\"cargo\")\n        .args([\"+nightly\", \"fmt\", \"--check\"])\n        .assert()\n        .success();\n}\n\n#[test]\nfn hack_feature_powerset_udeps() {\n    Command::new(\"rustup\")\n        .env(\"RUSTFLAGS\", \"-D warnings\")\n        .args([\n            \"run\",\n            \"nightly\",\n            \"cargo\",\n            \"hack\",\n            \"--feature-powerset\",\n            \"udeps\",\n        ])\n        .assert()\n        .success();\n}\n\n#[test]\nfn markdown_link_check() {\n    let tempdir = tempfile::tempdir().unwrap();\n\n    Command::new(\"npm\")\n        .args([\"install\", \"markdown-link-check\"])\n        .current_dir(&tempdir)\n        .assert()\n        .success();\n\n    let readme_md = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"README.md\");\n\n    Command::new(\"npx\")\n        .args([\"markdown-link-check\", &readme_md.to_string_lossy()])\n        .current_dir(&tempdir)\n        .assert()\n        .success();\n}\n\n#[test]\nfn no_package_lock_json() {\n    for result in WalkDir::new(\"fixtures\") {\n        let entry = result.unwrap();\n        assert_ne!(entry.file_name(), OsStr::new(\"package-lock.json\"));\n    }\n}\n\n#[test]\nfn readme_contains_agave_tag_in_two_places() {\n    let agave_tag = read_to_string(\"agave_tag.txt\")\n        .map(|s| s.trim_end().to_owned())\n        .unwrap();\n    let readme = read_to_string(\"README.md\").unwrap();\n    let i = readme.find(&agave_tag).unwrap();\n    assert!(readme[i + agave_tag.len()..].contains(&agave_tag));\n}\n\n#[test]\nfn readme_reference_links_are_sorted() {\n    let re = Regex::new(r\"^\\[[^\\]]*\\]:\").unwrap();\n    let readme = read_to_string(\"README.md\").unwrap();\n    let links = readme\n        .lines()\n        .filter(|line| re.is_match(line))\n        .collect::<Vec<_>>();\n    let mut links_sorted = links.clone();\n    links_sorted.sort_unstable();\n    assert_eq!(links_sorted, links);\n}\n"
+    },
+    {
+      "path": "fixtures/basic/migrations/deploy.ts",
+      "sha": null,
+      "content_sha256": "8484b6acd1cd6c4e5aef44b4058279e6e290a43015f9cf04ec4b4e7dac70df49",
+      "score": 161,
+      "content": "// Migrations are an early feature. Currently, they're nothing more than this\n// single deploy script that's invoked from the CLI, injecting a provider\n// configured from the workspace's Anchor.toml.\n\nimport * as anchor from \"@coral-xyz/anchor\";\n\nmodule.exports = async function (provider: anchor.AnchorProvider) {\n  // Configure client to use the provider.\n  anchor.setProvider(provider);\n\n  // Add your deploy script here.\n};\n"
+    },
+    {
+      "path": "fixtures/multiple_test_configs/migrations/deploy.ts",
+      "sha": null,
+      "content_sha256": "8484b6acd1cd6c4e5aef44b4058279e6e290a43015f9cf04ec4b4e7dac70df49",
+      "score": 161,
+      "content": "// Migrations are an early feature. Currently, they're nothing more than this\n// single deploy script that's invoked from the CLI, injecting a provider\n// configured from the workspace's Anchor.toml.\n\nimport * as anchor from \"@coral-xyz/anchor\";\n\nmodule.exports = async function (provider: anchor.AnchorProvider) {\n  // Configure client to use the provider.\n  anchor.setProvider(provider);\n\n  // Add your deploy script here.\n};\n"
+    },
+    {
+      "path": "fixtures/external_call/migrations/deploy.ts",
+      "sha": null,
+      "content_sha256": "8484b6acd1cd6c4e5aef44b4058279e6e290a43015f9cf04ec4b4e7dac70df49",
+      "score": 161,
+      "content": "// Migrations are an early feature. Currently, they're nothing more than this\n// single deploy script that's invoked from the CLI, injecting a provider\n// configured from the workspace's Anchor.toml.\n\nimport * as anchor from \"@coral-xyz/anchor\";\n\nmodule.exports = async function (provider: anchor.AnchorProvider) {\n  // Configure client to use the provider.\n  anchor.setProvider(provider);\n\n  // Add your deploy script here.\n};\n"
+    },
+    {
+      "path": "fixtures/multiple_programs/migrations/deploy.ts",
+      "sha": null,
+      "content_sha256": "8484b6acd1cd6c4e5aef44b4058279e6e290a43015f9cf04ec4b4e7dac70df49",
+      "score": 161,
+      "content": "// Migrations are an early feature. Currently, they're nothing more than this\n// single deploy script that's invoked from the CLI, injecting a provider\n// configured from the workspace's Anchor.toml.\n\nimport * as anchor from \"@coral-xyz/anchor\";\n\nmodule.exports = async function (provider: anchor.AnchorProvider) {\n  // Configure client to use the provider.\n  anchor.setProvider(provider);\n\n  // Add your deploy script here.\n};\n"
+    },
+    {
+      "path": "fixtures/retry/index.d.ts",
+      "sha": null,
+      "content_sha256": "cb8f248b76eb422069c4d6593f275d7fd47873e87ab21bc9d292c9dea328ec7f",
+      "score": 149,
+      "content": "export declare function retry<T>(f: () => Promise<T>): Promise<T>;\n"
+    },
+    {
+      "path": "fixtures/retry/index.ts",
+      "sha": null,
+      "content_sha256": "f08d7efdac65fc2075240b674b344d7d8f756e1e4ad1b787bf5cc5e3a26afeae",
+      "score": 149,
+      "content": "export async function retry<T>(f: () => Promise<T>): Promise<T> {\n  while (true) {\n    try {\n      return await f();\n    } catch (error) {\n      console.error(error);\n      await new Promise(resolve => setTimeout(resolve, 1000));\n    }\n  }\n}\n"
+    },
+    {
+      "path": "fixtures/retry/index.js",
+      "sha": null,
+      "content_sha256": "ff6446611877d38c607d69a78e9c78ecfec06f6aa794252c666fd1748e24a8e3",
+      "score": 149,
+      "content": "\"use strict\";\nvar __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {\n    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }\n    return new (P || (P = Promise))(function (resolve, reject) {\n        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }\n        function rejected(value) { try { step(generator[\"throw\"](value)); } catch (e) { reject(e); } }\n        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }\n        step((generator = generator.apply(thisArg, _arguments || [])).next());\n    });\n};\nObject.defineProperty(exports, \"__esModule\", { value: true });\nexports.retry = retry;\nfunction retry(f) {\n    return __awaiter(this, void 0, void 0, function* () {\n        while (true) {\n            try {\n                return yield f();\n            }\n            catch (error) {\n                console.error(error);\n                yield new Promise(resolve => setTimeout(resolve, 1000));\n            }\n        }\n    });\n}\n"
+    },
+    {
+      "path": "fixtures/retry/tsconfig.json",
+      "sha": null,
+      "content_sha256": "64fb6ccf5ad777013406c03a48b2281310bb619ec935f73140ef16fb6420ce73",
+      "score": 149,
+      "content": "{\n  \"compilerOptions\": {\n    \"target\": \"es2016\",\n    \"module\": \"commonjs\",\n    \"declaration\": true,\n    \"strict\": true,\n    \"rootDir\": \".\"\n  }\n}\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-13T20:05:17.606622+00:00"
+}

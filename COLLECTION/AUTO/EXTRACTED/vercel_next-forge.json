@@ -1,0 +1,211 @@
+{
+  "canonical_source": "github:vercel/next-forge",
+  "repo": "vercel/next-forge",
+  "revision_sha": "f189de79ceef7c1ef69f61f12e272f99b4cdb699",
+  "default_branch": "main",
+  "pushed_at": "2026-12-08T22:38:14Z",
+  "repo_updated_at": "2026-12-13T14:34:31Z",
+  "license": "MIT",
+  "topics": [
+    "betterstack",
+    "boilerplate",
+    "clerk",
+    "dark-mode",
+    "feature-flags",
+    "neon",
+    "nextjs",
+    "posthog",
+    "prisma",
+    "react",
+    "sentry",
+    "seo",
+    "stripe",
+    "tailwindcss",
+    "typescript"
+  ],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "docs/content/docs/packages/security/dependencies.mdx",
+      "sha": null,
+      "content_sha256": "e95c9a455a91e4440b0ce53aea74618f57acd89b35b1fa14f4538d762efcf99d",
+      "score": 212,
+      "content": "---\ntitle: Dependency Security\ndescription: Security measures taken to keep your dependencies secure.\ntype: reference\nproduct: Security\nsummary: How dependency security is managed.\nrelated:\n  - /docs/packages/security/application\n---\n\nnext-forge has Dependabot configured in `.github/dependabot.yml` to check for updates every month. When there are package updates, a pull request will be opened.\n\nYou may want to consider a dependency analysis tool like Socket to check for issues with dependencies in pull requests. We also recommend enabling [GitHub Secret Scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning) or a tool [Gitleaks](https://github.com/gitleaks/gitleaks) or [Trufflehog](https://github.com/trufflesecurity/trufflehog) to check for secrets in your code.\n"
+    },
+    {
+      "path": "docs/content/docs/packages/security/rate-limiting.mdx",
+      "sha": null,
+      "content_sha256": "0f697a5ae143ca8f56a6ebef1478ab6235e97f81437941c6ec677210bfa4fd02",
+      "score": 198,
+      "content": "---\ntitle: Rate Limiting\ndescription: Protecting your API routes from abuse.\ntype: reference\nproduct: Security\nsummary: How rate limiting protects your API routes from abuse.\nrelated:\n  - /docs/packages/security/application\n  - /docs/apps/api\n---\n\nModern applications need rate limiting to protect against abuse, manage resources efficiently, and enable tiered API access. Without rate limiting, your application is vulnerable to brute force attacks, scraping, and potential service disruptions from excessive usage.\n\nnext-forge has a `rate-limit` package powered by [`@upstash/ratelimit`](https://github.com/upstash/ratelimit-js), a connectionless (HTTP-based) rate limiting library designed specifically for serverless and edge environments.\n\n## Setting up\n\nRate limiting is enabled for the `web` package contact form automatically by the existence of a `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` environment variable. If enabled, the contact form will limit the number of requests to 1 per day per IP address.\n\nTo get your environment variables, you can sign up at [Upstash Console](https://console.upstash.com) and create a Redis KV database. You can then find the REST URL and REST token in the database details page. \n\nYou can then paste these environment variables each of the [environment variables](/docs/setup/env) files.\n\n## Adding rate limiting\n\nYou can add rate limiting to your API routes by using the `createRateLimiter` function. For example, to limit the number of AI requests to 10 per 10 seconds per IP address, you can do something like this:\n\n```ts title=\"apps/app/api/chat/route.ts\"\nimport { currentUser } from '@repo/auth/server';\nimport { createRateLimiter, slidingWindow } from '@repo/rate-limit';\n\nexport const GET = async (request: NextRequest) => {\n  const user = await currentUser();\n\n  const rateLimiter = createRateLimiter({\n    limiter: slidingWindow(10, '10 s'),\n  });\n\n  const { success } = await rateLimiter.limit(`ai_${user?.id}`);\n\n  if (!success) {\n    return new Response(\n      JSON.stringify({ error: \"Too many requests\" }), \n      { status: 429 }\n    );\n  }\n};\n```\n\n## Configuration\n\nThe `rate-limit` package connects to an [Upstash Redis](https://upstash.com/docs/redis/overall/getstarted) database and automatically limits the number of requests to your API routes.\n\nThe default rate limiting configuration allows 10 requests per 10 seconds per identifier. `@upstash/ratelimit` also has other rate limiting algorithms such as:\n\n- Fixed Window\n- Sliding Window\n- Token Bucket\n\nYou can learn more about the different rate limiting strategies other features in the [Upstash documentation](https://upstash.com/docs/redis/sdks/ratelimit-ts/algorithms).\n\n```ts title=\"packages/rate-limit/index.ts\"\nexport const ratelimit = new Ratelimit({\n  redis,\n  limiter: Ratelimit.slidingWindow(10, \"10 s\"),\n  prefix: \"next-forge\",\n})\n```\n\n## Usage\n\nYou can use rate limiting in any API Route by importing it from the `rate-limit` package. For example:\n\n```typescript title=\"apps/api/app/ratelimit/upstash/route.ts {7}\"\nimport { ratelimit } from \"@repo/rate-limit\";\n\nexport const GET = async (request: NextRequest) => {\n  // Use any identifier like username, API key, or IP address\n  const identifier = \"your-identifier\";\n  \n  const { success, limit, remaining } = await ratelimit.limit(identifier);\n  \n  if (!success) {\n    return new Response(\n      JSON.stringify({ error: \"Too many requests\" }), \n      { status: 429 }\n    );\n  }\n  \n  // Continue with your API logic\n};\n```\n\n## Analytics\n\nUpstash Ratelimit provides built-in analytics capabilities through the dashboard on [Upstash Console](https://console.upstash.com).  When enabled, Upstash collects information about:\n\n- Hourly request patterns\n- Identifier usage\n- Success and failure rates\n\nTo enable analytics for your rate limiting, pass the `analytics` configuration to rate limit client:\n\n```typescript title=\"packages/security/index.ts\"\nexport const ratelimit = new Ratelimit({\n  redis,\n  limiter: Ratelimit.slidingWindow(10, \"10 s\"),\n  prefix: \"next-forge\",\n  analytics: true, // Enable Upstash analytics\n})\n```\n\n### Dashboard\n\nIf the analytics is enabled, you can find information about how many requests were made with which identifiers and how many of the requests were blocked from the [Rate Limit dashboard in Upstash Console](https://console.upstash.com/ratelimit).\n\nTo find to the dashboard, simply click the three dots and choose the **Rate Limit Analytics** tab:\n\n![/images/upstash-ratelimit-navbar.png](/images/upstash-ratelimit-navbar.png)\n\nIn the dashboard, you can find information on how many requests were accepted, how many were blocked and how many were received in total. Additionally, you can see requests over time; top allowed, rate limited and denied requests.\n\n![/images/upstash-ratelimit-dashboard.png](/images/upstash-ratelimit-dashboard.png)\n\n## Best Practices\n\n<Steps>\n  <Step title=\"Choose Appropriate Identifiers\">\n    Use meaningful identifiers for rate limiting like:\n\n    - User IDs for authenticated requests\n    - API keys for external integrations  \n    - IP addresses for public endpoints\n  </Step>\n\n  <Step title=\"Configure Rate Limits\">\n    Consider your application's requirements and resources when setting limits. Start conservative and adjust based on usage patterns.\n  </Step>\n\n  <Step title=\"Implement Error Handling\">\n    Always return appropriate error responses when rate limits are exceeded. Include information about when the limit will reset if possible.\n  </Step>\n\n  <Step title=\"Monitor and Adjust\">\n    Use the analytics feature to monitor rate limit hits and adjust limits as needed based on actual usage patterns.\n  </Step>\n</Steps>\n\n## Further Information\n\n`@upstash/ratelimit` also provides several advanced features:\n\n- **Caching**: Use in-memory caching to reduce Redis calls for blocked identifiers\n- **Custom Timeouts**: Configure request timeout behavior\n- **Multiple Limits**: Apply different rate limits based on user tiers\n- **Custom Rates**: Adjust rate limiting based on batch sizes or request weight\n- **Multi-Region Support**: Distribute rate limiting across multiple Redis instances for global applications\n\nFor detailed information about these features and their implementation, refer to the [Upstash Ratelimit documentation](https://upstash.com/docs/redis/sdks/ratelimit-ts/overview).\n\n\n"
+    },
+    {
+      "path": "packages/security/package.json",
+      "sha": null,
+      "content_sha256": "69fb40893e1a18a8291a425681c199f38711884b372659789c00ab6a80784973",
+      "score": 196,
+      "content": "{\n  \"name\": \"@repo/security\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@arcjet/next\": \"1.2.0\",\n    \"@nosecone/next\": \"1.2.0\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/auth/package.json",
+      "sha": null,
+      "content_sha256": "3fd491d72971f3f8e5e25f55b8ef4d5a44f28acca1487295c0a8b0e84c171423",
+      "score": 196,
+      "content": "{\n  \"name\": \"@repo/auth\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@clerk/nextjs\": \"^7.0.1\",\n    \"@clerk/themes\": \"^2.4.57\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"next-themes\": \"^0.4.6\",\n    \"react\": \"19.2.4\",\n    \"server-only\": \"^0.0.1\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@clerk/types\": \"^4.101.20\",\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"@types/node\": \"25.3.5\",\n    \"@types/react\": \"19.2.14\",\n    \"@types/react-dom\": \"19.2.3\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "apps/api/package.json",
+      "sha": null,
+      "content_sha256": "85116f3a591d6b86198136d4aa16338c1c51fd3d97d2761e4953708c5bf8b2fa",
+      "score": 191,
+      "content": "{\n  \"name\": \"api\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"concurrently \\\"npm:next-dev\\\" \\\"npm:stripe\\\"\",\n    \"next-dev\": \"bun --bun next dev -p 3002\",\n    \"build\": \"bun --bun next build\",\n    \"start\": \"bun --bun next start\",\n    \"analyze\": \"ANALYZE=true npm run build\",\n    \"test\": \"NODE_ENV=test vitest run\",\n    \"stripe\": \"stripe listen --forward-to localhost:3002/webhooks/payments\",\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@repo/analytics\": \"workspace:*\",\n    \"@repo/auth\": \"workspace:*\",\n    \"@repo/database\": \"workspace:*\",\n    \"@repo/design-system\": \"workspace:*\",\n    \"@repo/next-config\": \"workspace:*\",\n    \"@repo/observability\": \"workspace:*\",\n    \"@repo/payments\": \"workspace:*\",\n    \"@sentry/nextjs\": \"^10.42.0\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"import-in-the-middle\": \"^3.0.0\",\n    \"next\": \"16.1.6\",\n    \"react\": \"19.2.4\",\n    \"react-dom\": \"19.2.4\",\n    \"require-in-the-middle\": \"8.0.1\",\n    \"svix\": \"^1.86.0\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"@types/node\": \"25.3.5\",\n    \"@types/react\": \"19.2.14\",\n    \"@types/react-dom\": \"19.2.3\",\n    \"@vitejs/plugin-react\": \"^5.1.4\",\n    \"concurrently\": \"^9.2.1\",\n    \"typescript\": \"^5.9.3\",\n    \"vitest\": \"^4.0.18\"\n  }\n}\n"
+    },
+    {
+      "path": "docs/package.json",
+      "sha": null,
+      "content_sha256": "2579be23ad7743afba8bedc4e018a1298dfc7d8dabddb23fb52c84ba5d5a2155",
+      "score": 188,
+      "content": "{\n  \"name\": \"template\",\n  \"description\": \"Template for Geistdocs projects.\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"build\": \"next build\",\n    \"dev\": \"next dev\",\n    \"start\": \"next start\",\n    \"postinstall\": \"fumadocs-mdx\",\n    \"translate\": \"npx @vercel/geistdocs translate\"\n  },\n  \"dependencies\": {\n    \"@ai-sdk/react\": \"^2.0.115\",\n    \"@icons-pack/react-simple-icons\": \"^13.8.0\",\n    \"@orama/tokenizers\": \"^3.1.16\",\n    \"@streamdown/cjk\": \"^1.0.1\",\n    \"@streamdown/code\": \"^1.0.1\",\n    \"@vercel/analytics\": \"^1.6.1\",\n    \"@vercel/speed-insights\": \"^1.3.1\",\n    \"ai\": \"^5.0.106\",\n    \"class-variance-authority\": \"^0.7.1\",\n    \"clsx\": \"^2.1.1\",\n    \"cmdk\": \"^1.1.1\",\n    \"dexie\": \"^4.2.1\",\n    \"dexie-react-hooks\": \"^4.2.0\",\n    \"feed\": \"^5.1.0\",\n    \"fumadocs-core\": \"16.2.2\",\n    \"fumadocs-mdx\": \"14.0.4\",\n    \"fumadocs-ui\": \"16.2.2\",\n    \"jotai\": \"^2.15.2\",\n    \"lucide-react\": \"^0.555.0\",\n    \"mermaid\": \"^11.12.2\",\n    \"motion\": \"^12.23.25\",\n    \"nanoid\": \"^5.1.6\",\n    \"next\": \"16.0.10\",\n    \"next-themes\": \"^0.4.6\",\n    \"radix-ui\": \"latest\",\n    \"react\": \"^19.2.3\",\n    \"react-dom\": \"^19.2.3\",\n    \"react-player\": \"^3.4.0\",\n    \"shiki\": \"^3.22.0\",\n    \"sonner\": \"^2.0.7\",\n    \"streamdown\": \"^2.1.0\",\n    \"tailwind-merge\": \"^3.4.0\",\n    \"use-stick-to-bottom\": \"^1.1.1\",\n    \"vaul\": \"^1.1.2\",\n    \"zod\": \"^4.1.13\"\n  },\n  \"devDependencies\": {\n    \"@tailwindcss/postcss\": \"^4.1.17\",\n    \"@types/mdx\": \"^2.0.13\",\n    \"@types/node\": \"^24.10.1\",\n    \"@types/react\": \"^19.2.7\",\n    \"@types/react-dom\": \"^19.2.3\",\n    \"postcss\": \"^8.5.6\",\n    \"tailwindcss\": \"^4.1.17\",\n    \"tw-animate-css\": \"^1.4.0\",\n    \"typescript\": \"^5.9.3\"\n  },\n  \"workspaces\": []\n}\n"
+    },
+    {
+      "path": "apps/docs/package.json",
+      "sha": null,
+      "content_sha256": "b26b13284e5a13bd269447e9b414b36758b1326b3785d0243b195f67ac3a594b",
+      "score": 186,
+      "content": "{\n  \"name\": \"docs\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"mintlify dev --port 3004\",\n    \"lint\": \"mintlify broken-links\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "apps/app/app/actions/users/search.ts",
+      "sha": null,
+      "content_sha256": "7fde824c37202781a8daae7ef61a46f8e2f55269301b4f563bb9c748beb7cfb5",
+      "score": 182,
+      "content": "\"use server\";\n\nimport {\n  auth,\n  clerkClient,\n  type OrganizationMembership,\n} from \"@repo/auth/server\";\nimport Fuse from \"fuse.js\";\n\nconst getName = (user: OrganizationMembership): string | undefined => {\n  let name = user.publicUserData?.firstName;\n\n  if (name && user.publicUserData?.lastName) {\n    name = `${name} ${user.publicUserData.lastName}`;\n  } else if (!name) {\n    name = user.publicUserData?.identifier;\n  }\n\n  return name;\n};\n\nexport const searchUsers = async (\n  query: string\n): Promise<\n  | {\n      data: string[];\n    }\n  | {\n      error: unknown;\n    }\n> => {\n  try {\n    const { orgId } = await auth();\n\n    if (!orgId) {\n      throw new Error(\"Not logged in\");\n    }\n\n    const clerk = await clerkClient();\n\n    const members = await clerk.organizations.getOrganizationMembershipList({\n      organizationId: orgId,\n      limit: 100,\n    });\n\n    const users = members.data.map((user) => ({\n      id: user.id,\n      name: getName(user) ?? user.publicUserData?.identifier,\n      imageUrl: user.publicUserData?.imageUrl,\n    }));\n\n    const fuse = new Fuse(users, {\n      keys: [\"name\"],\n      minMatchCharLength: 1,\n      threshold: 0.3,\n    });\n\n    const results = fuse.search(query);\n    const data = results.map((result) => result.item.id);\n\n    return { data };\n  } catch (error) {\n    return { error };\n  }\n};\n"
+    },
+    {
+      "path": "docs/components/geistdocs/installer.tsx",
+      "sha": null,
+      "content_sha256": "5822f9f1c08473ae2c5d732f2955e9cafdbd1715d991b01653b655332f52b1d1",
+      "score": 181,
+      "content": "\"use client\";\n\nimport { track } from \"@vercel/analytics\";\nimport { CheckIcon, CopyIcon } from \"lucide-react\";\nimport { useState } from \"react\";\nimport { toast } from \"sonner\";\nimport {\n  InputGroup,\n  InputGroupAddon,\n  InputGroupButton,\n  InputGroupInput,\n  InputGroupText,\n} from \"@/components/ui/input-group\";\n\nconst COPY_TIMEOUT = 2000;\n\ninterface InstallerProps {\n  className?: string;\n  command: string;\n}\n\nexport const Installer = ({ command, className = \"w-48\" }: InstallerProps) => {\n  const [copied, setCopied] = useState(false);\n\n  const handleCopy = () => {\n    navigator.clipboard.writeText(command);\n    toast.success(\"Copied to clipboard\");\n    setCopied(true);\n\n    track(\"Copied installer command\");\n    setTimeout(() => {\n      setCopied(false);\n    }, COPY_TIMEOUT);\n  };\n\n  const Icon = copied ? CheckIcon : CopyIcon;\n\n  return (\n    <InputGroup className=\"h-10 bg-background font-mono shadow-none\">\n      <InputGroupAddon>\n        <InputGroupText className=\"font-normal text-muted-foreground\">\n          $\n        </InputGroupText>\n      </InputGroupAddon>\n      <InputGroupInput className={className} readOnly value={command} />\n      <InputGroupAddon align=\"inline-end\">\n        <InputGroupButton\n          aria-label=\"Copy\"\n          onClick={handleCopy}\n          size=\"icon-xs\"\n          title=\"Copy\"\n        >\n          <Icon className=\"size-3.5\" size={14} />\n        </InputGroupButton>\n      </InputGroupAddon>\n    </InputGroup>\n  );\n};\n"
+    },
+    {
+      "path": "apps/app/app/(authenticated)/components/search.tsx",
+      "sha": null,
+      "content_sha256": "4dce3ea78aa7adf5ffb73f7a7125789cf335c41ca0a3d038b27a719f7973f394",
+      "score": 180,
+      "content": "import { Button } from \"@repo/design-system/components/ui/button\";\nimport { Input } from \"@repo/design-system/components/ui/input\";\nimport { ArrowRightIcon, SearchIcon } from \"lucide-react\";\n\nexport const Search = () => (\n  <form action=\"/search\" className=\"flex items-center gap-2 px-4\">\n    <div className=\"relative\">\n      <div className=\"absolute top-px bottom-px left-px flex h-8 w-8 items-center justify-center\">\n        <SearchIcon className=\"text-muted-foreground\" size={16} />\n      </div>\n      <Input\n        className=\"h-auto bg-background py-1.5 pr-3 pl-8 text-xs\"\n        name=\"q\"\n        placeholder=\"Search\"\n        type=\"text\"\n      />\n      <Button\n        className=\"absolute top-px right-px bottom-px h-8 w-8\"\n        size=\"icon\"\n        variant=\"ghost\"\n      >\n        <ArrowRightIcon className=\"text-muted-foreground\" size={16} />\n      </Button>\n    </div>\n  </form>\n);\n"
+    },
+    {
+      "path": "apps/app/app/(authenticated)/search/page.tsx",
+      "sha": null,
+      "content_sha256": "c59cc44eac3cd9419e6cc0f90632ae7b26deda0c5a33e608b0071caf1e0b2546",
+      "score": 180,
+      "content": "import { auth } from \"@repo/auth/server\";\nimport { database } from \"@repo/database\";\nimport { notFound, redirect } from \"next/navigation\";\nimport { Header } from \"../components/header\";\n\ninterface SearchPageProperties {\n  searchParams: Promise<{\n    q: string;\n  }>;\n}\n\nexport const generateMetadata = async ({\n  searchParams,\n}: SearchPageProperties) => {\n  const { q } = await searchParams;\n\n  return {\n    title: `${q} - Search results`,\n    description: `Search results for ${q}`,\n  };\n};\n\nconst SearchPage = async ({ searchParams }: SearchPageProperties) => {\n  const { q } = await searchParams;\n  const pages = await database.page.findMany({\n    where: {\n      name: {\n        contains: q,\n      },\n    },\n  });\n  const { orgId } = await auth();\n\n  if (!orgId) {\n    notFound();\n  }\n\n  if (!q) {\n    redirect(\"/\");\n  }\n\n  return (\n    <>\n      <Header page=\"Search\" pages={[\"Building Your Application\"]} />\n      <div className=\"flex flex-1 flex-col gap-4 p-4 pt-0\">\n        <div className=\"grid auto-rows-min gap-4 md:grid-cols-3\">\n          {pages.map((page) => (\n            <div className=\"aspect-video rounded-xl bg-muted/50\" key={page.id}>\n              {page.name}\n            </div>\n          ))}\n        </div>\n        <div className=\"min-h-[100vh] flex-1 rounded-xl bg-muted/50 md:min-h-min\" />\n      </div>\n    </>\n  );\n};\n\nexport default SearchPage;\n"
+    },
+    {
+      "path": "apps/api/app/webhooks/auth/route.ts",
+      "sha": null,
+      "content_sha256": "da0daae7ff1101d038e622ba7b2d947c8572cff689e6da16691aedb7c59f6176",
+      "score": 180,
+      "content": "import { analytics } from \"@repo/analytics/server\";\nimport type {\n  DeletedObjectJSON,\n  OrganizationJSON,\n  OrganizationMembershipJSON,\n  UserJSON,\n  WebhookEvent,\n} from \"@repo/auth/server\";\nimport { log } from \"@repo/observability/log\";\nimport { headers } from \"next/headers\";\nimport { NextResponse } from \"next/server\";\nimport { Webhook } from \"svix\";\nimport { env } from \"@/env\";\n\nconst handleUserCreated = (data: UserJSON) => {\n  analytics?.identify({\n    distinctId: data.id,\n    properties: {\n      email: data.email_addresses.at(0)?.email_address,\n      firstName: data.first_name,\n      lastName: data.last_name,\n      createdAt: new Date(data.created_at),\n      avatar: data.image_url,\n      phoneNumber: data.phone_numbers.at(0)?.phone_number,\n    },\n  });\n\n  analytics?.capture({\n    event: \"User Created\",\n    distinctId: data.id,\n  });\n\n  return new Response(\"User created\", { status: 201 });\n};\n\nconst handleUserUpdated = (data: UserJSON) => {\n  analytics?.identify({\n    distinctId: data.id,\n    properties: {\n      email: data.email_addresses.at(0)?.email_address,\n      firstName: data.first_name,\n      lastName: data.last_name,\n      createdAt: new Date(data.created_at),\n      avatar: data.image_url,\n      phoneNumber: data.phone_numbers.at(0)?.phone_number,\n    },\n  });\n\n  analytics?.capture({\n    event: \"User Updated\",\n    distinctId: data.id,\n  });\n\n  return new Response(\"User updated\", { status: 201 });\n};\n\nconst handleUserDeleted = (data: DeletedObjectJSON) => {\n  if (data.id) {\n    analytics?.identify({\n      distinctId: data.id,\n      properties: {\n        deleted: new Date(),\n      },\n    });\n\n    analytics?.capture({\n      event: \"User Deleted\",\n      distinctId: data.id,\n    });\n  }\n\n  return new Response(\"User deleted\", { status: 201 });\n};\n\nconst handleOrganizationCreated = (data: OrganizationJSON) => {\n  analytics?.groupIdentify({\n    groupKey: data.id,\n    groupType: \"company\",\n    distinctId: data.created_by,\n    properties: {\n      name: data.name,\n      avatar: data.image_url,\n    },\n  });\n\n  if (data.created_by) {\n    analytics?.capture({\n      event: \"Organization Created\",\n      distinctId: data.created_by,\n    });\n  }\n\n  return new Response(\"Organization created\", { status: 201 });\n};\n\nconst handleOrganizationUpdated = (data: OrganizationJSON) => {\n  analytics?.groupIdentify({\n    groupKey: data.id,\n    groupType: \"company\",\n    distinctId: data.created_by,\n    properties: {\n      name: data.name,\n      avatar: data.image_url,\n    },\n  });\n\n  if (data.created_by) {\n    analytics?.capture({\n      event: \"Organization Updated\",\n      distinctId: data.created_by,\n    });\n  }\n\n  return new Response(\"Organization updated\", { status: 201 });\n};\n\nconst handleOrganizationMembershipCreated = (\n  data: OrganizationMembershipJSON\n) => {\n  analytics?.groupIdentify({\n    groupKey: data.organization.id,\n    groupType: \"company\",\n    distinctId: data.public_user_data.user_id,\n  });\n\n  analytics?.capture({\n    event: \"Organization Member Created\",\n    distinctId: data.public_user_data.user_id,\n  });\n\n  return new Response(\"Organization membership created\", { status: 201 });\n};\n\nconst handleOrganizationMembershipDeleted = (\n  data: OrganizationMembershipJSON\n) => {\n  // Need to unlink the user from the group\n\n  analytics?.capture({\n    event: \"Organization Member Deleted\",\n    distinctId: data.public_user_data.user_id,\n  });\n\n  return new Response(\"Organization membership deleted\", { status: 201 });\n};\n\nexport const POST = async (request: Request): Promise<Response> => {\n  if (!env.CLERK_WEBHOOK_SECRET) {\n    return NextResponse.json({ message: \"Not configured\", ok: false });\n  }\n\n  // Get the headers\n  const headerPayload = await headers();\n  const svixId = headerPayload.get(\"svix-id\");\n  const svixTimestamp = headerPayload.get(\"svix-timestamp\");\n  const svixSignature = headerPayload.get(\"svix-signature\");\n\n  // If there are no headers, error out\n  if (!(svixId && svixTimestamp && svixSignature)) {\n    return new Response(\"Error occured -- no svix headers\", {\n      status: 400,\n    });\n  }\n\n  // Get the body\n  const payload = (await request.json()) as object;\n  const body = JSON.stringify(payload);\n\n  // Create a new SVIX instance with your secret.\n  const webhook = new Webhook(env.CLERK_WEBHOOK_SECRET);\n\n  let event: WebhookEvent | undefined;\n\n  // Verify the payload with the headers\n  try {\n    event = webhook.verify(body, {\n      \"svix-id\": svixId,\n      \"svix-timestamp\": svixTimestamp,\n      \"svix-signature\": svixSignature,\n    }) as WebhookEvent;\n  } catch (error) {\n    log.error(\"Error verifying webhook:\", { error });\n    return new Response(\"Error occured\", {\n      status: 400,\n    });\n  }\n\n  // Get the ID and type\n  const { id } = event.data;\n  const eventType = event.type;\n\n  log.info(\"Webhook\", { id, eventType, body });\n\n  let response: Response = new Response(\"\", { status: 201 });\n\n  switch (eventType) {\n    case \"user.created\": {\n      response = handleUserCreated(event.data);\n      break;\n    }\n    case \"user.updated\": {\n      response = handleUserUpdated(event.data);\n      break;\n    }\n    case \"user.deleted\": {\n      response = handleUserDeleted(event.data);\n      break;\n    }\n    case \"organization.created\": {\n      response = handleOrganizationCreated(event.data);\n      break;\n    }\n    case \"organization.updated\": {\n      response = handleOrganizationUpdated(event.data);\n      break;\n    }\n    case \"organizationMembership.created\": {\n      response = handleOrganizationMembershipCreated(event.data);\n      break;\n    }\n    case \"organizationMembership.deleted\": {\n      response = handleOrganizationMembershipDeleted(event.data);\n      break;\n    }\n    default: {\n      break;\n    }\n  }\n\n  await analytics?.shutdown();\n\n  return response;\n};\n"
+    },
+    {
+      "path": "docs/app/actions/feedback/index.ts",
+      "sha": null,
+      "content_sha256": "96ccfe5ba4747d351053ebfee4920056faff659e4a91f4ddc2ed3a0aeed3a9d4",
+      "score": 179,
+      "content": "\"use server\";\n\nimport { headers } from \"next/headers\";\nimport type { Feedback } from \"@/components/geistdocs/feedback\";\nimport { emotions } from \"./emotions\";\n\nconst protocol = process.env.NODE_ENV === \"production\" ? \"https\" : \"http\";\nconst baseUrl = `${protocol}://${process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL}`;\n\nexport const sendFeedback = async (\n  url: string,\n  feedback: Feedback\n): Promise<{ success: boolean }> => {\n  const emoji = emotions.find((e) => e.name === feedback.emotion)?.emoji;\n  const endpoint = new URL(\"/feedback\", \"https://geistdocs.com/feedback\");\n  const headersList = await headers();\n\n  const response = await fetch(endpoint, {\n    method: \"POST\",\n    headers: {\n      \"Content-Type\": \"application/json\",\n    },\n    body: JSON.stringify({\n      note: feedback.message,\n      url: new URL(url, baseUrl).toString(),\n      emotion: emoji,\n      ua: headersList.get(\"user-agent\") ?? undefined,\n      ip: headersList.get(\"x-real-ip\") || headersList.get(\"x-forwarded-for\"),\n    }),\n  });\n\n  if (!response.ok) {\n    const error = await response.json();\n\n    console.error(error);\n\n    return { success: false };\n  }\n\n  return {\n    success: true,\n  };\n};\n"
+    },
+    {
+      "path": "docs/app/actions/feedback/emotions.ts",
+      "sha": null,
+      "content_sha256": "babd620ec8c6ab9da529750d3086767f99c3045df44d6114eff12823b51c051d",
+      "score": 179,
+      "content": "export const emotions = [\n  {\n    name: \"cry\",\n    emoji: \"😭\",\n  },\n  {\n    name: \"sad\",\n    emoji: \"😕\",\n  },\n  {\n    name: \"happy\",\n    emoji: \"🙂\",\n  },\n  {\n    name: \"amazed\",\n    emoji: \"🤩\",\n  },\n];\n"
+    },
+    {
+      "path": "docs/content/docs/setup/meta.json",
+      "sha": null,
+      "content_sha256": "a414e2ef286ea31ac1f6c00951ff48208aa8f9466940f341f85fe84bab4c2ac6",
+      "score": 179,
+      "content": "{\n  \"title\": \"Setup\",\n  \"pages\": [\"quickstart\", \"prerequisites\", \"installation\", \"env\"]\n}\n"
+    },
+    {
+      "path": "apps/api/vercel.json",
+      "sha": null,
+      "content_sha256": "9a7892dd57a70985028e7f5b62be03c151fc6302c314a00aa82c845e7e79ca4d",
+      "score": 178,
+      "content": "{\n  \"$schema\": \"https://openapi.vercel.sh/vercel.json\",\n  \"bunVersion\": \"1.x\",\n  \"ignoreCommand\": \"node scripts/skip-ci.js\",\n  \"crons\": [\n    {\n      \"path\": \"/cron/keep-alive\",\n      \"schedule\": \"0 1 * * *\"\n    }\n  ]\n}\n"
+    },
+    {
+      "path": "apps/app/app/api/collaboration/auth/route.ts",
+      "sha": null,
+      "content_sha256": "7c81e2313ceda4b84c8f6f36d90e91a25b95b4bc28e707634a2eb61cbaae919f",
+      "score": 178,
+      "content": "import { auth, currentUser } from \"@repo/auth/server\";\nimport { authenticate } from \"@repo/collaboration/auth\";\n\nconst COLORS = [\n  \"var(--color-red-500)\",\n  \"var(--color-orange-500)\",\n  \"var(--color-amber-500)\",\n  \"var(--color-yellow-500)\",\n  \"var(--color-lime-500)\",\n  \"var(--color-green-500)\",\n  \"var(--color-emerald-500)\",\n  \"var(--color-teal-500)\",\n  \"var(--color-cyan-500)\",\n  \"var(--color-sky-500)\",\n  \"var(--color-blue-500)\",\n  \"var(--color-indigo-500)\",\n  \"var(--color-violet-500)\",\n  \"var(--color-purple-500)\",\n  \"var(--color-fuchsia-500)\",\n  \"var(--color-pink-500)\",\n  \"var(--color-rose-500)\",\n];\n\nexport const POST = async () => {\n  const user = await currentUser();\n  const { orgId } = await auth();\n\n  if (!(user && orgId)) {\n    return new Response(\"Unauthorized\", { status: 401 });\n  }\n\n  return authenticate({\n    userId: user.id,\n    orgId,\n    userInfo: {\n      name:\n        user.fullName ?? user.emailAddresses.at(0)?.emailAddress ?? undefined,\n      avatar: user.imageUrl ?? undefined,\n      color: COLORS[Math.floor(Math.random() * COLORS.length)],\n    },\n  });\n};\n"
+    },
+    {
+      "path": "docs/app/[lang]/(home)/components/installer.tsx",
+      "sha": null,
+      "content_sha256": "31758ea5090f8a703d6a3fe1ba7a3d9c2c6bbcf925334556983bda694e5ad212",
+      "score": 177,
+      "content": "\"use client\";\n\nimport { CopyIcon } from \"lucide-react\";\nimport { toast } from \"sonner\";\nimport { Button } from \"@/components/ui/button\";\n\nconst command = \"npx next-forge@latest init\";\n\nexport const Installer = () => {\n  const handleCopy = () => {\n    navigator.clipboard.writeText(command);\n    toast.success(\"Copied to clipboard\");\n  };\n\n  return (\n    <div className=\"flex h-10 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border bg-background py-2 pr-px pl-4 text-foreground text-sm shadow-sm\">\n      <p className=\"pointer-events-none shrink-0 select-none text-muted-foreground\">\n        $\n      </p>\n      <div className=\"flex-1 truncate text-left font-mono\">{command}</div>\n      <div className=\"flex shrink-0 items-center gap-2\">\n        <Button\n          aria-label=\"Copy\"\n          className=\"rounded-[6px]\"\n          onClick={handleCopy}\n          size=\"icon\"\n          variant=\"ghost\"\n        >\n          <CopyIcon className=\"text-muted-foreground\" size={14} />\n        </Button>\n      </div>\n    </div>\n  );\n};\n"
+    },
+    {
+      "path": "packages/storage/package.json",
+      "sha": null,
+      "content_sha256": "dcde9c8ab13ee9db2a9a11eccd76077bea02ed34d04d5a2e1e5c47145c44701f",
+      "score": 176,
+      "content": "{\n  \"name\": \"@repo/storage\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"@vercel/blob\": \"^2.3.1\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\"\n  }\n}\n"
+    },
+    {
+      "path": "apps/api/scripts/skip-ci.js",
+      "sha": null,
+      "content_sha256": "67729b5c49b01cb255c0a8af1bb271f1c723e158cc34bc1f2f2faa018faa9ac4",
+      "score": 176,
+      "content": "const { execSync } = require(\"node:child_process\");\n\nconst commitMessage = execSync(\"git log -1 --pretty=%B\").toString().trim();\n\nif (commitMessage.includes(\"[skip ci]\")) {\n  console.log(\"Skipping build due to [skip ci] in commit message.\");\n  process.exit(0); // this causes Vercel to skip the build\n}\n\nprocess.exit(1); // continue with build\n"
+    },
+    {
+      "path": "packages/email/package.json",
+      "sha": null,
+      "content_sha256": "dab29b2e6259e171dc182914759b156981650c66fa3bccc956ff2e0b2cb15273",
+      "score": 176,
+      "content": "{\n  \"name\": \"@repo/email\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@react-email/components\": \"1.0.8\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"react\": \"19.2.4\",\n    \"react-dom\": \"19.2.4\",\n    \"resend\": \"^6.9.3\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"@types/node\": \"25.3.5\",\n    \"@types/react\": \"19.2.14\",\n    \"@types/react-dom\": \"19.2.3\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "apps/email/package.json",
+      "sha": null,
+      "content_sha256": "3df0a71d45e23f45c59157b60b01dd78707523eda44539d5059a6e16a38cf77f",
+      "score": 176,
+      "content": "{\n  \"name\": \"email\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"build\": \"email build --dir ../../packages/email/templates\",\n    \"dev\": \"email dev --port 3003 --dir ../../packages/email/templates\",\n    \"export\": \"email export --dir ../../packages/email/templates\",\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@react-email/components\": \"1.0.8\",\n    \"@react-email/preview-server\": \"5.2.9\",\n    \"@repo/email\": \"workspace:*\",\n    \"react\": \"19.2.4\",\n    \"react-email\": \"5.2.9\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"@types/node\": \"25.3.5\",\n    \"@types/react\": \"19.2.14\",\n    \"next\": \"16.1.6\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/payments/package.json",
+      "sha": null,
+      "content_sha256": "58dda4cc990bde1cd71ab5eea68adcaf4e2dc2ecc21cc4878e142f06c00fedf6",
+      "score": 176,
+      "content": "{\n  \"name\": \"@repo/payments\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@stripe/agent-toolkit\": \"^0.9.0\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"server-only\": \"^0.0.1\",\n    \"stripe\": \"^20.4.1\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/observability/package.json",
+      "sha": null,
+      "content_sha256": "756d8b6c86f792213a70f865711229adabe0c6fcf7f50334e9c552452a5704c7",
+      "score": 176,
+      "content": "{\n  \"name\": \"@repo/observability\",\n  \"version\": \"0.0.0\",\n  \"private\": true,\n  \"scripts\": {\n    \"clean\": \"git clean -xdf .cache .turbo dist node_modules\",\n    \"typecheck\": \"tsc --noEmit --emitDeclarationOnly false\"\n  },\n  \"dependencies\": {\n    \"@logtail/next\": \"^0.3.1\",\n    \"@sentry/nextjs\": \"^10.42.0\",\n    \"@t3-oss/env-nextjs\": \"^0.13.10\",\n    \"react\": \"19.2.4\",\n    \"server-only\": \"^0.0.1\",\n    \"zod\": \"^4.3.6\"\n  },\n  \"devDependencies\": {\n    \"@repo/typescript-config\": \"workspace:*\",\n    \"@types/node\": \"25.3.5\",\n    \"@types/react\": \"19.2.14\",\n    \"@types/react-dom\": \"19.2.3\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-13T20:05:15.111743+00:00"
+}
