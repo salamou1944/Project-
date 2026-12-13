@@ -1,7 +1,7 @@
 {
   "canonical_source": "github:mountain-loop/yaak",
   "repo": "mountain-loop/yaak",
-  "revision_sha": "1e8ecfd1a2f85e1c8a08bf8271bc5633498b50ef",
+  "revision_sha": "1c1aa125909950b111d33a7e5b156796a5930514",
   "default_branch": "main",
   "license": "MIT",
   "description": "The most intuitive desktop API client. Organize and execute REST, GraphQL, WebSockets, Server Sent Events, and gRPC 🦬",
@@ -17,10 +17,10 @@
     "tauri",
     "websocket"
   ],
-  "source_pushed_at": "2026-12-04T18:07:41Z",
-  "source_updated_at": "2026-12-06T10:12:46Z",
-  "stargazers_count": 19599,
-  "size_kb": 55100,
+  "source_pushed_at": "2026-12-13T17:57:49Z",
+  "source_updated_at": "2026-12-13T16:52:01Z",
+  "stargazers_count": 19635,
+  "size_kb": 56339,
   "tree_truncated": false,
   "files": [
     {
@@ -144,6 +144,18 @@
       "redaction_applied": false,
       "redaction_reasons": [],
       "content": "import type { Context } from \"@yaakapp/api\";\nimport { beforeEach, describe, expect, test, vi } from \"vite-plus/test\";\n\nconst ntlmMock = vi.hoisted(() => ({\n  createType1Message: vi.fn(),\n  parseType2Message: vi.fn(),\n  createType3Message: vi.fn(),\n}));\n\nvi.mock(\"httpntlm\", () => ({ ntlm: ntlmMock }));\n\nimport { plugin } from \"../src\";\n\ndescribe(\"auth-ntlm\", () => {\n  beforeEach(() => {\n    ntlmMock.createType1Message.mockReset();\n    ntlmMock.parseType2Message.mockReset();\n    ntlmMock.createType3Message.mockReset();\n    ntlmMock.createType1Message.mockReturnValue(\"NTLM TYPE1\");\n    // oxlint-disable-next-line no-explicit-any\n    ntlmMock.parseType2Message.mockReturnValue({} as any);\n    ntlmMock.createType3Message.mockReturnValue(\"NTLM TYPE3\");\n  });\n\n  test(\"uses NTLM challenge when Negotiate and NTLM headers are separate\", async () => {\n    const send = vi.fn().mockResolvedValue({\n      httpResponse: {\n        headers: [\n          { name: \"WWW-Authenticate\", value: \"Negotiate\" },\n          { name: \"WWW-Authenticate\", value: \"NTLM TlRMTVNTUAACAAAAAA==\" },\n        ],\n      },\n    });\n    const ctx = { httpRequest: { send } } as unknown as Context;\n\n    const result = await plugin.authentication?.onApply(ctx, {\n      values: {},\n      headers: [],\n      url: \"https://example.local/resource\",\n      method: \"GET\",\n      contextId: \"ctx\",\n    });\n\n    expect(ntlmMock.parseType2Message).toHaveBeenCalledWith(\n      \"NTLM TlRMTVNTUAACAAAAAA==\",\n      expect.any(Function),\n    );\n    expect(result).toEqual({ setHeaders: [{ name: \"Authorization\", value: \"NTLM TYPE3\" }] });\n  });\n\n  test(\"uses NTLM challenge when auth schemes are comma-separated in one header\", async () => {\n    const send = vi.fn().mockResolvedValue({\n      httpResponse: {\n        headers: [{ name: \"www-authenticate\", value: \"Negotiate, NTLM TlRMTVNTUAACAAAAAA==\" }],\n      },\n    });\n    const ctx = { httpRequest: { send } } as unknown as Context;\n\n    await plugin.authentication?.onApply(ctx, {\n      values: {},\n      headers: [],\n      url: \"https://example.local/resource\",\n      method: \"GET\",\n      contextId: \"ctx\",\n    });\n\n    expect(ntlmMock.parseType2Message).toHaveBeenCalledWith(\n      \"NTLM TlRMTVNTUAACAAAAAA==\",\n      expect.any(Function),\n    );\n  });\n\n  test(\"throws a clear error when NTLM challenge is missing\", async () => {\n    const send = vi.fn().mockResolvedValue({\n      httpResponse: { headers: [{ name: \"WWW-Authenticate\", value: \"Negotiate\" }] },\n    });\n    const ctx = { httpRequest: { send } } as unknown as Context;\n\n    await expect(\n      plugin.authentication?.onApply(ctx, {\n        values: {},\n        headers: [],\n        url: \"https://example.local/resource\",\n        method: \"GET\",\n        contextId: \"ctx\",\n      }),\n    ).rejects.toThrow(\"Unable to find NTLM challenge in WWW-Authenticate response headers\");\n  });\n});\n"
+    },
+    {
+      "path": "plugins/auth-oauth2/tests/implicit.test.ts",
+      "sha": "2ff5f090eee775c0bb3be16660bb3949d55c4f19",
+      "bucket": "ops",
+      "source_content_sha256": "4a2d56110632839a43b9a5c3df7696ec3f37f1febce3091b32cc43a0e1b28425",
+      "content_sha256": "29eef156b3535bd8c2e2bcc41f054a5455d29207dd9443cdb0e48ce8cc69d285",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ],
+      "content": "import { describe, expect, test } from \"vite-plus/test\";\nimport { getImplicit } from \"../src/grants/implicit\";\n\nconst REDIRECT_URI = \"https://app.example.com/callback\";\n\nfunction createMockContext(tokenFragment: string) {\n  const opened: string[] = [];\n  const values = new Map<string, unknown>();\n\n  const ctx = {\n    store: {\n      async set<T>(key: string, value: T) {\n        values.set(key, value);\n      },\n      async get<T>(key: string) {\n        return values.get(key) as T | undefined;\n      },\n    },\n    window: {\n      async openUrl({\n        url,\n        onNavigate,\n      }: {\n        url: string;\n        onNavigate: (e: { url: string }) => Promise<void>;\n      }) {\n        opened.push(url);\n        setTimeout(() => onNavigate({ url: `${REDIRECT_URI}#${tokenFragment}` }), 0);\n        return { close() {} };\n      },\n    },\n  } as never;\n\n  return { ctx, opened };\n}\n\nconst baseArgs = {\n  authorizationUrl: \"https://auth.example.com/authorize\",\n  clientId: \"client-123\",\n  redirectUri: REDIRECT_URI,\n  scope: \"openid\",\n  state: null,\n  audience: null,\n  tokenName: \"id_token\" as const,\n};\n\ndescribe(\"implicit grant nonce\", () => {\n  test(\"generates a distinct 32-char hex cryptographic nonce for id_token requests\", async () => {\n    const first = createMockContext(\"id_token=[REDACTED]\");\n    await getImplicit(first.ctx, \"request-1\", {\n      ...baseArgs,\n      responseType: \"id_token token\",\n    });\n\n    const second = createMockContext(\"id_token=[REDACTED]\");\n    await getImplicit(second.ctx, \"request-2\", {\n      ...baseArgs,\n      responseType: \"id_token\",\n    });\n\n    const nonce1 = new URL(first.opened[0]!).searchParams.get(\"nonce\");\n    const nonce2 = new URL(second.opened[0]!).searchParams.get(\"nonce\");\n\n    expect(nonce1).toMatch(/^[0-9a-f]{32}$/);\n    expect(nonce2).toMatch(/^[0-9a-f]{32}$/);\n    expect(nonce1).not.toBe(nonce2);\n  });\n\n  test(\"omits nonce when responseType does not request an id_token\", async () => {\n    const { ctx, opened } = createMockContext(\"access_token=[REDACTED]\");\n    await getImplicit(ctx, \"request-3\", {\n      ...baseArgs,\n      responseType: \"token\",\n      tokenName: \"access_token\",\n    });\n\n    expect(new URL(opened[0]!).searchParams.has(\"nonce\")).toBe(false);\n  });\n});\n"
     },
     {
       "path": "plugins-external/mcp-server/src/tools/httpRequest.test.ts",
@@ -442,18 +454,6 @@
       "content": "import { mkdtemp, mkdir, rm, writeFile } from \"node:fs/promises\";\nimport { tmpdir } from \"node:os\";\nimport path from \"node:path\";\nimport type { InternalEvent, InternalEventPayload } from \"@yaakapp/api\";\nimport { expect, test } from \"vite-plus/test\";\nimport { EventChannel } from \"../src/EventChannel\";\nimport { PluginInstance } from \"../src/PluginInstance\";\n\ntest(\"ctx.filter asks the host and hands back its reply\", async () => {\n  const dir = await mkdtemp(path.join(tmpdir(), \"yaak-filter-\"));\n  await mkdir(path.join(dir, \"build\"));\n  await writeFile(\n    path.join(dir, \"build/index.js\"),\n    `exports.plugin = { async init(ctx) {\n      const results = [\n        await ctx.filter.jsonPath('{\"a\":1}', \"$.a\"),\n        await ctx.filter.xPath(\"<a/>\", \"//b[\"),\n      ];\n      await ctx.toast.show({ message: JSON.stringify(results) });\n    } };`,\n  );\n  const channel = new EventChannel();\n  const context = { workspaceId: null, label: null };\n  const bootRequest = { dir, watch: false };\n  const instance = new PluginInstance({ bootRequest, pluginRefId: \"test\", context }, channel);\n  const requests: InternalEventPayload[] = [];\n  const reply = (event: InternalEvent, payload: InternalEventPayload) =>\n    instance.postMessage({ ...event, id: `reply-${event.id}`, replyId: event.id, payload });\n\n  const toast = new Promise<string>((resolve, reject) => {\n    channel.listen((event) => {\n      const { payload } = event;\n      if (payload.type === \"filter_text_request\") {\n        // Match the JSON transport used by the real plugin host.\n        requests.push(JSON.parse(JSON.stringify(payload)) as InternalEventPayload);\n        reply(\n          event,\n          payload.language === \"jsonpath\"\n            ? { type: \"filter_text_response\", content: \"[\\n  1\\n]\" }\n            : { type: \"filter_text_response\", content: \"\", error: \"Invalid filter: bad\" },\n        );\n      } else if (payload.type === \"show_toast_request\") {\n        resolve(payload.message);\n      } else if (payload.type === \"error_response\") {\n        reject(new Error(payload.error));\n      }\n    });\n  });\n\n  try {\n    instance.postMessage({\n      id: \"boot\",\n      replyId: null,\n      pluginRefId: \"test\",\n      pluginName: \"test\",\n      context,\n      payload: { type: \"boot_request\", ...bootRequest },\n    });\n    expect(JSON.parse(await toast)).toEqual([\n      { content: \"[\\n  1\\n]\" },\n      { content: \"\", error: \"Invalid filter: bad\" },\n    ]);\n    expect(requests).toEqual([\n      { type: \"filter_text_request\", language: \"jsonpath\", text: '{\"a\":1}', query: \"$.a\" },\n      { type: \"filter_text_request\", language: \"xpath\", text: \"<a/>\", query: \"//b[\" },\n    ]);\n  } finally {\n    await instance.terminate();\n    await rm(dir, { recursive: true, force: true });\n  }\n});\n"
     },
     {
-      "path": "plugins/auth-aws/src/index.ts",
-      "sha": "5d5560b6fc1e87a204f081531c1bdb26596930b8",
-      "bucket": "security",
-      "source_content_sha256": "da88f3b7735e655bde73ec3f161947a317ba4975fe037f4fc973e4f61617c243",
-      "content_sha256": "ade0dcc83428db8f7a1143a54a5591375db0fae53e85f0095e5d947493b81c42",
-      "redaction_applied": true,
-      "redaction_reasons": [
-        "secret_assignment"
-      ],
-      "content": "import { URL } from \"node:url\";\nimport type { PluginDefinition } from \"@yaakapp/api\";\nimport type { CallHttpAuthenticationResponse } from \"@yaakapp-internal/plugins\";\nimport type { Request } from \"aws4\";\nimport aws4 from \"aws4\";\n\nexport const plugin: PluginDefinition = {\n  authentication: {\n    name: \"awsv4\",\n    label: \"AWS Signature\",\n    shortLabel: \"AWS v4\",\n    args: [\n      { name: \"accessKeyId\", label: \"Access Key ID\", type: \"text\", password: true },\n      {\n        name: \"secretAccessKey\",\n        label: \"Secret Access Key\",\n        type: \"text\",\n        password: true,\n      },\n      {\n        name: \"service\",\n        label: \"Service Name\",\n        type: \"text\",\n        defaultValue: \"sts\",\n        placeholder: \"sts\",\n        description: \"The service that is receiving the request (sts, s3, sqs, ...)\",\n      },\n      {\n        name: \"region\",\n        label: \"Region\",\n        type: \"text\",\n        placeholder: \"us-east-1\",\n        description: \"The region that is receiving the request (defaults to us-east-1)\",\n        optional: true,\n      },\n      {\n        name: \"sessionToken\",\n        label: \"Session Token\",\n        type: \"text\",\n        password: true,\n        optional: true,\n        description: \"Only required if you are using temporary credentials\",\n      },\n    ],\n    onApply(_ctx, { values, ...args }): CallHttpAuthenticationResponse {\n      const accessKeyId = String(values.accessKeyId || \"\");\n      const secretAccessKey = String(values.secretAccessKey || \"\");\n      const sessionToken = [REDACTED] || \"\") || undefined;\n\n      const url = new URL(args.url);\n\n      const headers: NonNullable<Request[\"headers\"]> = {};\n      for (const headerName of [\"content-type\", \"host\", \"x-amz-date\", \"x-amz-security-token\"]) {\n        const v = args.headers.find((h) => h.name.toLowerCase() === headerName);\n        if (v != null) {\n          headers[headerName] = v.value;\n        }\n      }\n\n      const signature = aws4.sign(\n        {\n          host: url.host,\n          method: args.method,\n          path: url.pathname + (url.search || \"\"),\n          service: String(values.service || \"sts\"),\n          region: values.region ? String(values.region) : undefined,\n          headers,\n          body: args.body ?? undefined,\n          doNotEncodePath: true,\n        },\n        {\n          accessKeyId,\n          secretAccessKey,\n          sessionToken,\n        },\n      );\n\n      if (signature.headers == null) {\n        return {};\n      }\n\n      return {\n        setHeaders: Object.entries(signature.headers)\n          .filter(([name]) => name !== \"content-type\") // Don't add this because we already have it\n          .map(([name, value]) => ({ name, value: String(value || \"\") })),\n      };\n    },\n  },\n};\n"
-    },
-    {
       "path": "crates/yaak-models/src/example.rs",
       "sha": "63f8042f9e9a9a475025a6e073889d1367a5ba94",
       "bucket": "docs",
@@ -559,5 +559,5 @@
     "max_file_bytes": 50000,
     "max_repo_bytes": 300000
   },
-  "generated_at": "2026-12-06T12:20:18.340332+00:00"
+  "generated_at": "2026-12-13T18:09:51.667656+00:00"
 }
