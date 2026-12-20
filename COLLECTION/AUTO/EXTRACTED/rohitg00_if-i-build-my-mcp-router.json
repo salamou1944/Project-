@@ -1,0 +1,232 @@
+{
+  "canonical_source": "github:rohitg00/if-i-build-my-mcp-router",
+  "repo": "rohitg00/if-i-build-my-mcp-router",
+  "revision_sha": "e655f5d664485b428cbccf89a25760a6dbcf5d61",
+  "default_branch": "v2",
+  "pushed_at": "2026-12-12T04:51:57Z",
+  "repo_updated_at": "2026-12-12T22:22:50Z",
+  "license": "MIT",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "journeys/test/support/api-oauth.ts",
+      "sha": null,
+      "content_sha256": "643920825e682d3919cd91988e70822ba8e733db46b4eddb8d68dfdbe9b087e5",
+      "score": 304,
+      "content": "import type { ApiDriver, ApiLeftOut, ApiShaping } from \"@executor-js/lab\";\nimport { Effect, Option, Schema } from \"effect\";\nimport { leftOutItems } from \"../../src/contracts/left-out.ts\";\nimport { answers, decoded } from \"./api-apps.ts\";\n\nconst Named = Schema.Struct({ name: Schema.String });\nconst Service = Schema.Struct({ providers: Schema.Array(Named) });\n\nconst managedName = \"Executor\";\nconst isManagedService = (item: unknown) =>\n  Option.exists(Schema.decodeUnknownOption(Service)(item), (service) =>\n    service.providers.some((provider) => provider.name === managedName),\n  );\nconst isManagedProvider = (item: unknown) =>\n  Option.exists(\n    Schema.decodeUnknownOption(Named)(item),\n    (provider) => provider.name === managedName,\n  );\n\nexport const managedServiceLeftOut: ReadonlyArray<ApiLeftOut> = [\n  { ...leftOutItems[\"managed-app\"], at: \"services\", matches: isManagedService },\n  { ...leftOutItems[\"managed-app\"], at: \"unresolved\", matches: isManagedProvider },\n];\n\nexport const clientShaping: ApiShaping = {\n  leftOut: managedServiceLeftOut,\n  opaqueIds: [\n    {\n      field: \"creator\",\n      because:\n        \"it is the id of the Executor user who registered the client, which the instance mints\",\n    },\n  ],\n};\n\nconst Started = Schema.Struct({\n  connection: Schema.optional(Schema.String),\n  id: Schema.String,\n  redirectUri: Schema.String,\n});\nconst Directory = Schema.Struct({\n  services: Schema.Array(Schema.Struct({ issuer: Schema.String, providers: Schema.Array(Named) })),\n});\n\nexport const startConnection = (api: ApiDriver, app: string) =>\n  Effect.gen(function* () {\n    const created = yield* api.request(\n      \"POST\",\n      `${api.base}/apps/${app}/accounts/user/vault/connections`,\n      {\n        body: {},\n        redacted: [{ field: \"url\", because: \"it carries the connection form's one-time token\" }],\n      },\n    );\n    yield* answers(created, 200);\n    return yield* decoded(created, Started);\n  });\n\nexport const vaultIssuer = (api: ApiDriver) =>\n  Effect.gen(function* () {\n    const listed = yield* api.request(\"GET\", `${api.base}/oauth-clients`, clientShaping);\n    yield* answers(listed, 200);\n    const directory = yield* decoded(listed, Directory);\n    return (\n      directory.services.find((service) => service.providers.some((p) => p.name === \"Vault\"))\n        ?.issuer ?? \"missing\"\n    );\n  });\n"
+    },
+    {
+      "path": "packages/mcp-auth/package.json",
+      "sha": null,
+      "content_sha256": "ab0dc9fdba1d85f5a5ece6ab7826275c1c2fda8c30d90644ce69fef33d16c744",
+      "score": 271,
+      "content": "{\n  \"name\": \"@executor-js/mcp-auth\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"sideEffects\": false,\n  \"exports\": {\n    \".\": \"./src/index.ts\",\n    \"./grants\": \"./src/contracts/grant.ts\",\n    \"./connections\": \"./src/contracts/connection.ts\",\n    \"./agents\": \"./src/contracts/agents.ts\",\n    \"./device\": \"./src/contracts/device.ts\",\n    \"./oauth\": \"./src/implementation/oauth.ts\",\n    \"./node-database\": \"./src/implementation/node-database.ts\"\n  },\n  \"dependencies\": {\n    \"@better-auth/core\": \"1.7.20\",\n    \"@better-auth/oauth-provider\": \"1.7.20\",\n    \"@effect/sql-pglite\": \"4.1.4\",\n    \"@executor-js/authorization\": \"workspace:*\",\n    \"@executor-js/mcp\": \"workspace:*\",\n    \"@executor-js/sdk\": \"workspace:*\",\n    \"@executor-js/utils\": \"workspace:*\",\n    \"better-auth\": \"1.7.20\",\n    \"effect\": \"4.2.1\",\n    \"kysely\": \"0.29.6\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/oauth-options/package.json",
+      "sha": null,
+      "content_sha256": "e495dc423bb5d0235b24e1f62209df4633f1fb3860ccc1a1cd3da2a02642cbf0",
+      "score": 252,
+      "content": "{\n  \"name\": \"oauth-options\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"2.0.0-next.4\",\n    \"effect\": \"4.1.6\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/apps-next/testing/author-setup.ts",
+      "sha": null,
+      "content_sha256": "7470f219e3c49bfbf67564552aa117869329b102c8be33fc4c45ddc61a889653",
+      "score": 251,
+      "content": "/**\n * Assemble the example app as an author's project for the typecheck, outside\n * this package: `.local/apps-next-author/` at the repository root holds a copy\n * of `example/` and a `node_modules` where `apps` is this package and `effect`\n * is the package's own. Nothing links back into a directory that contains it.\n *\n *   node packages/apps-next/testing/author-setup.ts\n */\nimport { execFileSync } from \"node:child_process\";\nimport { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from \"node:fs\";\nimport path from \"node:path\";\nimport { fileURLToPath } from \"node:url\";\n\nconst here = path.dirname(fileURLToPath(import.meta.url));\nconst pkg = path.resolve(here, \"..\");\nconst root = path.resolve(pkg, \"..\", \"..\");\nconst project = path.join(root, \".local\", \"apps-next-author\");\n\nexecFileSync(\"bun\", [\"install\", \"--cwd\", pkg, \"--frozen-lockfile\"], { stdio: \"inherit\" });\nrmSync(project, { recursive: true, force: true });\ncpSync(path.join(pkg, \"example\"), project, {\n  recursive: true,\n  filter: (source) => !source.split(path.sep).includes(\"node_modules\"),\n});\nfor (const [from, to] of [\n  [path.join(pkg, \"skills\", \"app-authoring\", \"samples\"), path.join(project, \"samples\")],\n  [path.join(pkg, \"template\"), path.join(project, \"template\")],\n] as const) {\n  cpSync(from, to, {\n    recursive: true,\n    filter: (source) => !source.split(path.sep).includes(\"node_modules\"),\n  });\n}\nconst tsconfig = JSON.parse(readFileSync(path.join(project, \"tsconfig.json\"), \"utf8\"));\ntsconfig.include = [\n  \"*.ts\",\n  \"migrations\",\n  \"samples/**/*.ts\",\n  \"samples/**/*.tsx\",\n  \"template/**/*.ts\",\n];\ntsconfig.compilerOptions = {\n  ...tsconfig.compilerOptions,\n  jsx: \"react-jsx\",\n  lib: [\"ES2023\", \"DOM\", \"DOM.Iterable\"],\n};\ntsconfig.exclude = [\"template/ui/**\"];\nwriteFileSync(path.join(project, \"tsconfig.json\"), JSON.stringify(tsconfig, null, 2));\nwriteFileSync(\n  path.join(project, \"tsconfig.skill.json\"),\n  JSON.stringify(\n    {\n      compilerOptions: JSON.parse(readFileSync(path.join(pkg, \"template\", \"tsconfig.json\"), \"utf8\"))\n        .compilerOptions,\n      include: [\"samples/**/*.ts\"],\n    },\n    null,\n    2,\n  ),\n);\nconst modules = path.join(project, \"node_modules\");\nconst link = (name: string, target: string) => {\n  mkdirSync(path.dirname(path.join(modules, name)), { recursive: true });\n  symlinkSync(target, path.join(modules, name), \"dir\");\n};\nlink(\"apps\", pkg);\nfor (const name of [\n  \"effect\",\n  \"@effect/ai-openai\",\n  \"@effect/vitest\",\n  \"@effect/sql-sqlite-node\",\n  \"@types/node\",\n  \"@effect/atom-react\",\n  \"react\",\n  \"react-dom\",\n  \"@types/react\",\n  \"@types/react-dom\",\n]) {\n  link(name, path.join(pkg, \"node_modules\", name));\n}\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/model-proxy/package.json",
+      "sha": null,
+      "content_sha256": "514a1c6f7e33449d1aff46fa8a749f7a84fcd4caf050e27a4e74cd6db59c7668",
+      "score": 247,
+      "content": "{\n  \"name\": \"model-proxy\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"2.0.0-next.4\",\n    \"effect\": \"4.1.6\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/mcp-apps-inbox/package.json",
+      "sha": null,
+      "content_sha256": "98a79c02b0b65197a2dbebabb48d8c203e34a54ef8f2f99223f4114b39de0722",
+      "score": 247,
+      "content": "{\n  \"name\": \"mcp-apps-inbox\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"2.0.0-next.4\",\n    \"effect\": \"4.1.6\"\n  }\n}\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/openapi-shop/package.json",
+      "sha": null,
+      "content_sha256": "b6cca109af1c8b3045c203ddc0d38c03e0950afd1540c4b9ec4c2fab17bc5e1b",
+      "score": 247,
+      "content": "{\n  \"name\": \"openapi-shop\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"2.0.0-next.4\",\n    \"effect\": \"4.1.6\"\n  }\n}\n"
+    },
+    {
+      "path": "ci/test/breaks/ci-check-steps.planner-imports-a-package.json",
+      "sha": null,
+      "content_sha256": "84174eaeabdcf9f3acba8bc2362be44ee58ee638a4385bc75967811fcc52a0e0",
+      "score": 246,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"A planner that cannot load before install would pass, and the gate's first job fails on every run.\"\n}\n"
+    },
+    {
+      "path": "ci/test/breaks/ci-check-steps.ci-entry-imports-a-package.json",
+      "sha": null,
+      "content_sha256": "0f1b769ec49aac0c7bb2d1c25e1ee176c54eaed09f1ab5e30c4e01095dad46ab",
+      "score": 246,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"If a failed load of bun run ci passes, a dispatcher that imports a package passes too, and the gate plan and install steps fail before any install.\"\n}\n"
+    },
+    {
+      "path": "packages/mcp-auth/test/tool-mode.verifies.ts",
+      "sha": null,
+      "content_sha256": "08fc3fc952e54fdc405a23b42ec51971f2b133cbea73374a572f389cbfb7c980",
+      "score": 244,
+      "content": "import type { TestFile } from \"@executor-js/test-policy\";\n\nexport default {\n  id: \"mcp-auth-tool-mode\",\n  kind: \"invariant\",\n  tests: {\n    \"url-tool-mode-is-not-an-oauth-address\": {\n      title:\n        \"tool_mode on an MCP URL is checked and named but never changes the URL's OAuth address\",\n      invariant: \"mcp-tool-mode-outside-oauth-address\",\n    },\n    \"grant-record-then-connection-then-default\": {\n      title:\n        \"a grant's tool mode is the one it records, else its connection's, else the default tool mode, and a sign-in that picks its connection's mode records none\",\n      invariant: \"mcp-grant-tool-mode-resolution\",\n    },\n    \"client-family-of-name\": {\n      title: \"client names map to their family, Antigravity included, and unknown names to other\",\n      invariant: \"mcp-client-family-of-name\",\n    },\n  },\n} as const satisfies TestFile;\n"
+    },
+    {
+      "path": "packages/mcp-auth/test/tool-mode.test.ts",
+      "sha": null,
+      "content_sha256": "0afa3ace04dc67617f6f852b49c42d12cfb86874dc643ec915e2d44ecb69d058",
+      "score": 244,
+      "content": "import { expect } from \"@effect/vitest\";\nimport { property, tests } from \"@executor-js/lab\";\nimport { clientFamilyOfName, type ClientFamily } from \"@executor-js/mcp/tool-mode\";\nimport { Arbitrary, Effect, Schema } from \"effect\";\nimport {\n  ApprovalMode,\n  ConnectionId,\n  ToolMode,\n  chosenToolMode,\n  defaultToolMode,\n  grantTarget,\n  grantToolMode,\n  mcpResource,\n  mcpResourceMetadataUrl,\n  namedToolMode,\n  recordedTarget,\n  requestedMcpAddress,\n  singleResourceOrigin,\n  withConnectionToolMode,\n  type GrantTarget,\n} from \"../src/index.ts\";\nimport declarations from \"./tool-mode.verifies.ts\";\n\nconst origin = \"https://executor.test\";\nconst origins = singleResourceOrigin(origin);\n\nconst between = (minimum: number, maximum: number) =>\n  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));\nconst choose = <A>(items: ReadonlyArray<A>) =>\n  between(0, items.length - 1).pipe(Arbitrary.map((position) => items[position] as A));\n\nconst toolModes = ToolMode.literals;\nconst connections = [undefined, ConnectionId.make(\"team\"), ConnectionId.make(\"a_b-9\")] as const;\nconst recordedModes = [null, ...toolModes] as const;\nconst connectionModes = [null, undefined, ...toolModes] as const;\n\nconst mcpUrl = (query: ReadonlyArray<readonly [string, string]>) => {\n  const url = new URL(\"/mcp\", origin);\n  for (const [key, value] of query) url.searchParams.append(key, value);\n  return url;\n};\n\ntests(declarations, {\n  \"url-tool-mode-is-not-an-oauth-address\": property(\n    {\n      mode: ApprovalMode,\n      namesMode: Schema.Boolean,\n      connection: choose(connections),\n      toolMode: ToolMode,\n      first: Schema.Boolean,\n      invalid: choose([\"\", \"OPTIMIZED\", \"all_tools\", \"per app\", \"none\", \"optimized \"]),\n    },\n    ({ mode, namesMode, connection, toolMode, first, invalid }) =>\n      Effect.sync(() => {\n        const base: Array<readonly [string, string]> = [\n          ...(connection === undefined ? [] : [[\"connection\", connection] as const]),\n          ...(namesMode ? [[\"elicitation_mode\", mode] as const] : []),\n        ];\n        const withTool = (value: string) =>\n          mcpUrl(first ? [[\"tool_mode\", value], ...base] : [...base, [\"tool_mode\", value]]);\n        const plain = requestedMcpAddress(mcpUrl(base));\n        expect(plain).toBeDefined();\n        if (plain === undefined) return;\n        const named = withTool(toolMode);\n\n        expect(requestedMcpAddress(named)).toEqual(plain);\n        expect(namedToolMode(named)).toBe(toolMode);\n        expect(namedToolMode(mcpUrl(base))).toBeUndefined();\n\n        const resource = mcpResource(origin, plain);\n        expect(resource).not.toContain(\"tool_mode\");\n        expect(mcpResourceMetadataUrl(origin, plain)).not.toContain(\"tool_mode\");\n        expect(grantTarget(origins, [resource])).toEqual({ kind: \"mcp\", ...plain });\n        expect(grantTarget(origins, [named.href])).toBeUndefined();\n\n        const twice = mcpUrl([...base, [\"tool_mode\", toolMode], [\"tool_mode\", toolMode]]);\n        expect(requestedMcpAddress(twice)).toBeUndefined();\n        expect(namedToolMode(twice)).toBeUndefined();\n\n        const unknown = withTool(invalid);\n        expect(requestedMcpAddress(unknown)).toBeUndefined();\n        expect(namedToolMode(unknown)).toBeUndefined();\n      }),\n  ),\n  \"grant-record-then-connection-then-default\": property(\n    {\n      mode: ApprovalMode,\n      recordsMode: Schema.Boolean,\n      connection: choose(connections),\n      recorded: choose(recordedModes),\n      ofConnection: choose(connectionModes),\n      chosen: choose([undefined, ...toolModes]),\n      later: ToolMode,\n    },\n    ({ mode, recordsMode, connection, recorded, ofConnection, chosen, later }) =>\n      Effect.sync(() => {\n        for (const kind of [\"api\", \"desktop\"] as const)\n          expect(recordedTarget({ toolMode: recorded }, { kind })).toEqual(\n            recorded == null ? { kind } : undefined,\n          );\n        expect(\n          recordedTarget(\n            { toolMode: recorded },\n            { kind: \"mcp\", mode: \"model\", app: \"retired-app\" },\n          ),\n        ).toEqual(\n          recorded == null ? { kind: \"mcp\", mode: \"model\", app: \"retired-app\" } : undefined,\n        );\n\n        const consented: GrantTarget =\n          connection === undefined ? { kind: \"mcp\", mode } : { kind: \"mcp\", mode, connection };\n        const target = recordedTarget(\n          { mode: recordsMode ? mode : null, connection: connection ?? null, toolMode: recorded },\n          consented,\n        );\n        expect(target).toEqual(recorded == null ? consented : { ...consented, toolMode: recorded });\n        if (target === undefined) return;\n        expect(grantToolMode(target)).toBe(recorded ?? defaultToolMode);\n        expect(grantToolMode(withConnectionToolMode(target, ofConnection))).toBe(\n          recorded ?? (connection === undefined ? undefined : ofConnection) ?? defaultToolMode,\n        );\n\n        const owner = connection === undefined ? undefined : { toolMode: ofConnection };\n        const kept = chosenToolMode(chosen, owner);\n        const signedIn: GrantTarget =\n          kept === undefined ? consented : { ...consented, toolMode: kept };\n        const atSignIn = (connection === undefined ? undefined : ofConnection) ?? defaultToolMode;\n        expect(grantToolMode(withConnectionToolMode(signedIn, ofConnection))).toBe(\n          chosen ?? atSignIn,\n        );\n        const follows = connection !== undefined && (chosen === undefined || chosen === atSignIn);\n        expect(kept === undefined).toBe(chosen === undefined || follows);\n        expect(grantToolMode(withConnectionToolMode(signedIn, later))).toBe(\n          follows ? later : (chosen ?? defaultToolMode),\n        );\n      }),\n  ),\n  \"client-family-of-name\": property(\n    {\n      named: choose<readonly [string, ClientFamily]>([\n        [\"Executor CLI\", \"executor-cli\"],\n        [\"executor-cli\", \"executor-cli\"],\n        [\"Claude Code\", \"claude-code\"],\n        [\"claude-code (mcp-remote)\", \"claude-code\"],\n        [\"Claude Desktop\", \"claude-desktop\"],\n        [\"Claude\", \"claude-ai\"],\n        [\"claude.ai\", \"claude-ai\"],\n        [\"Codex\", \"codex\"],\n        [\"ChatGPT\", \"chatgpt\"],\n        [\"Antigravity\", \"antigravity\"],\n        [\"Google Antigravity\", \"antigravity\"],\n        [\"agy\", \"antigravity\"],\n        [\"Cursor\", \"cursor\"],\n        [\"Visual Studio Code\", \"vscode\"],\n        [\"VS Code\", \"vscode\"],\n        [\"Windsurf\", \"windsurf\"],\n        [\"Codeium\", \"windsurf\"],\n        [\"Zed\", \"other\"],\n        [\"agyle\", \"other\"],\n        [\"\", \"other\"],\n      ]),\n      upper: Schema.Boolean,\n    },\n    ({ named: [name, family], upper }) =>\n      Effect.sync(() => {\n        expect(clientFamilyOfName(upper ? name.toUpperCase() : name)).toBe(family);\n      }),\n  ),\n});\n"
+    },
+    {
+      "path": "ci/test/breaks/ci-release-environments.docker-through-an-action.json",
+      "sha": null,
+      "content_sha256": "c65a0f8cae91049881f516d2540f4c19b757c2ea65e66a5008b84e12de460fca",
+      "score": 243,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"If local actions are not followed, a publish job reaches Docker through its composite action on the shared store unnoticed.\"\n}\n"
+    },
+    {
+      "path": "ci/test/breaks/ci-check-steps.patch-for-uninstalled-version.json",
+      "sha": null,
+      "content_sha256": "556fcf0802ca3184489ef8d8c287a7126eaa5b619a7a8a2432f6ff6892899302",
+      "score": 243,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"Without the version match, a selector Bun ignores because nothing installed has its version passes.\"\n}\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/openapi-shop/tsconfig.author.json",
+      "sha": null,
+      "content_sha256": "54a190a4f44a230222af5bda489260a13795def2621cca6c5d716fcea76921b0",
+      "score": 242,
+      "content": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2023\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"Bundler\",\n    \"lib\": [\"ES2023\", \"DOM\", \"DOM.Iterable\"],\n    \"strict\": true,\n    \"skipLibCheck\": false,\n    \"allowImportingTsExtensions\": true,\n    \"noEmit\": true,\n    \"types\": [\"node\"],\n    \"paths\": { \"apps\": [\"../../src/index.ts\"], \"apps/*\": [\"../../src/*.ts\"] }\n  },\n  \"files\": [\"index.ts\"]\n}\n"
+    },
+    {
+      "path": "packages/mcp-auth/test/breaks/mcp-auth-tool-mode.client-family-of-name.json",
+      "sha": null,
+      "content_sha256": "2818772b9b372bcb226af2894383ae51ba2ac352d6178d32fe43c8398ac788a1",
+      "score": 242,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"If the Antigravity pattern is missing, Antigravity clients are counted and defaulted as other.\"\n}\n"
+    },
+    {
+      "path": "packages/mcp-auth/test/breaks/mcp-auth-tool-mode.grant-record-then-connection-then-default.json",
+      "sha": null,
+      "content_sha256": "916885ce954688924fef02f2bd990ed556a80f55ec078403e344758dd1435de8",
+      "score": 242,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"If a sign-in records the connection's own tool mode, the grant stops following the connection and keeps the old mode after the connection's owner changes it.\"\n}\n"
+    },
+    {
+      "path": "packages/mcp-auth/test/breaks/mcp-auth-tool-mode.url-tool-mode-is-not-an-oauth-address.json",
+      "sha": null,
+      "content_sha256": "4e1f4f1cfad211b2825e5c305220a1881a6a45cafb178c0b31b4ca1d4c883fa2",
+      "score": 242,
+      "content": "{\n  \"fails\": \"assertion\",\n  \"why\": \"If a repeated tool_mode is accepted, a URL that names two tool modes becomes a valid MCP address and the request's tool mode depends on which one is read.\"\n}\n"
+    },
+    {
+      "path": "apps/local/server/test/auth-api-conformance.verifies.ts",
+      "sha": null,
+      "content_sha256": "70ef3e076f2b2c57c2ffeaf681447838950b547e0476fb062a66b15c2ea331a0",
+      "score": 242,
+      "content": "import type { TestFile } from \"@executor-js/test-policy\";\n\nexport default {\n  id: \"local-auth-api-conformance\",\n  kind: \"surface\",\n  surfaces: [\"local-api\"],\n  tests: {\n    \"declared-responses-only\": {\n      title: \"answers generated requests only with declared responses\",\n      verifies: [\n        \"http local POST /auth/pair\",\n        \"http local POST /auth/exchange\",\n        \"http local GET /auth/session\",\n        \"http local DELETE /auth/session\",\n      ],\n    },\n  },\n} as const satisfies TestFile;\n"
+    },
+    {
+      "path": "journeys/test/__journeys__/api-connect.oauth-local/returned.aria.yml",
+      "sha": null,
+      "content_sha256": "88daf2502d08b8357a5bcc6fce5fdd5f985027bec3522b08ab4f745360f2a5e1",
+      "score": 242,
+      "content": "- link \"Skip to content\":\n  - /url: \"#main\"\n- complementary:\n  - link \"Executor home\":\n    - /url: /apps\n    - text: executor\n  - navigation \"Main navigation\":\n    - link \"Apps 2\":\n      - /url: /apps\n    - link \"Connections\":\n      - /url: /connections\n    - link \"Accounts 2\":\n      - /url: /accounts\n    - link \"Approvals\":\n      - /url: /approvals\n    - link \"Activity\":\n      - /url: /activity\n  - link \"Docs\":\n    - /url: https://executor.sh/docs/\n  - link \"Feedback\":\n    - /url: https://github.com/UsefulSoftwareCo/executor/issues\n  - link \"Star on GitHub\":\n    - /url: https://github.com/UsefulSoftwareCo/executor\n  - text: Development\n- main:\n  - heading \"Accounts2\" [level=1]\n  - paragraph: Saved sign-ins, available to your apps.\n  - textbox \"Search accounts…\"\n  - text: Account Added Apps Actions\n  - strong: Vault as admin\n  - text: Vault · oauth\n  - time: <time>\n  - link \"Working Vault\":\n    - /url: /apps/<id:1>?view=accounts\n    - img \"Working\"\n    - text: Vault\n  - button \"Manage Vault as admin\"\n  - strong: Local Executor\n  - text: Executor · apiKey\n  - time: <time>\n  - link \"Executor\":\n    - /url: /apps/<id:8>?view=accounts\n  - button \"Manage Local Executor\"\n  - status\n"
+    },
+    {
+      "path": "packages/apps-next/test-apps/openapi-shop/author-typecheck.test.ts",
+      "sha": null,
+      "content_sha256": "9adae579fb287aea373e6cf46d8e2fee8be2aff077e0f439a7339a8c0d5bf0fc",
+      "score": 242,
+      "content": "import { spawnSync } from \"node:child_process\";\nimport { fileURLToPath } from \"node:url\";\nimport { expect, it } from \"@effect/vitest\";\nimport { Effect } from \"effect\";\n\nconst project = fileURLToPath(new URL(\"./tsconfig.author.json\", import.meta.url));\n\nit.effect(\n  \"an author's app importing apps/openapi typechecks without skipLibCheck\",\n  () =>\n    Effect.sync(() => spawnSync(\"npx\", [\"tsc\", \"-p\", project], { encoding: \"utf8\" })).pipe(\n      Effect.map((ran) => {\n        expect(ran.stdout + ran.stderr).toBe(\"\");\n        expect(ran.status).toBe(0);\n      }),\n    ),\n  120_000,\n);\n"
+    },
+    {
+      "path": "apps/local/server/test/auth-api.verifies.ts",
+      "sha": null,
+      "content_sha256": "4afbfaab6e2d3fde86a2acc0ce9d2fae24093a403dfbebbc80f71db28b9c99bd",
+      "score": 242,
+      "content": "import type { TestFile } from \"@executor-js/test-policy\";\n\nexport default {\n  id: \"local-auth-api\",\n  kind: \"surface\",\n  surfaces: [\"local-api\"],\n  tests: {\n    \"pair-issues-link\": {\n      title: \"pair issues a one-use link that expires five minutes later\",\n      verifies: [\"local.open-dashboard/api-pair\", \"http local POST /auth/pair\"],\n    },\n    \"pair-needs-key\": {\n      title: \"pair without the API key or a browser session is PairingUnauthorized\",\n      verifies: [\"http local POST /auth/pair\"],\n    },\n    \"pair-unpaired-browser-forbidden\": {\n      title: \"pair from a browser origin without a session is AuthForbidden\",\n      verifies: [\"http local POST /auth/pair\"],\n    },\n    \"pair-foreign-origin-forbidden\": {\n      title: \"pair from a foreign origin is AuthForbidden\",\n      verifies: [\"http local POST /auth/pair\"],\n    },\n    \"exchange-once\": {\n      title: \"exchange turns a link into a browser session, once\",\n      verifies: [\"http local POST /auth/exchange\", \"http local GET /auth/session\"],\n    },\n    \"exchange-unknown-token-rejected\": {\n      title: \"exchange of a token that was never issued is PairingRejected\",\n      verifies: [\"http local POST /auth/exchange\"],\n    },\n    \"exchange-foreign-origin-forbidden\": {\n      title: \"exchange from a foreign origin is AuthForbidden and leaves the link usable\",\n      verifies: [\"http local POST /auth/exchange\"],\n    },\n    \"session-foreign-origin-forbidden\": {\n      title: \"session from a foreign origin is AuthForbidden\",\n      verifies: [\"http local GET /auth/session\"],\n    },\n    \"logout-ends-session\": {\n      title: \"logout ends the browser session\",\n      verifies: [\"http local DELETE /auth/session\", \"http local GET /auth/session\"],\n    },\n    \"logout-foreign-origin-forbidden\": {\n      title: \"logout from a foreign origin is AuthForbidden and keeps the session\",\n      verifies: [\"http local DELETE /auth/session\"],\n    },\n  },\n} as const satisfies TestFile;\n"
+    },
+    {
+      "path": "journeys/test/__journeys__/api-connect.oauth-cloud/returned.aria.yml",
+      "sha": null,
+      "content_sha256": "a47407186745a0791f3e6a61de5f3c6919a892d70b39dc252e07eb4596b5eda7",
+      "score": 242,
+      "content": "- link \"Skip to content\":\n  - /url: \"#main\"\n- complementary:\n  - link \"executor\":\n    - /url: /org/<team-slug>/apps\n  - navigation \"Main navigation\":\n    - link \"Apps\":\n      - /url: /org/<team-slug>/apps\n    - link \"Connections\":\n      - /url: /org/<team-slug>/connect\n    - link \"Accounts\":\n      - /url: /org/<team-slug>/accounts\n    - link \"Approvals\":\n      - /url: /org/<team-slug>/approvals\n    - link \"Groups\":\n      - /url: /org/<team-slug>/groups\n    - link \"Activity\":\n      - /url: /org/<team-slug>/activity\n    - link \"Billing\":\n      - /url: /org/<team-slug>/billing\n    - link \"Settings\":\n      - /url: /org/<team-slug>/organization\n  - link \"Docs\":\n    - /url: http://<loopback>/docs/\n  - link \"Feedback\":\n    - /url: https://github.com/UsefulSoftwareCo/executor/issues\n  - link \"Star on GitHub\":\n    - /url: https://github.com/UsefulSoftwareCo/executor\n  - button \"Get support\"\n  - 'button \"Organization: <team>\"': <team>\n  - 'button \"Account: <person>\"': <person>\n- main:\n  - link \"Back to apps\":\n    - /url: /org/<team-slug>/apps\n    - text: Apps\n  - heading \"Vault overview\" [level=1]:\n    - link \"Vault overview\":\n      - /url: /org/<team-slug>/apps/<id:1>\n      - text: Vault\n  - button \"Publish\"\n  - navigation \"App navigation\":\n    - link \"Overview\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=overview\n    - link \"Accounts\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=accounts\n    - link \"Tools\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=tools\n    - link \"Skills\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=skills\n    - link \"Workflows\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=workflows\n    - link \"Schedules\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=schedules\n    - link \"Webhooks\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=webhooks\n    - link \"Source\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=source\n    - link \"Versions\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=versions\n    - link \"Settings\":\n      - /url: /org/<team-slug>/apps/<id:1>?view=settings\n  - region \"App accounts\":\n    - heading \"App accounts\" [level=2]\n    - paragraph: Linked for everyone\n    - heading \"No app accounts\" [level=3]\n    - paragraph:\n      - text: One account linked for everyone, such as a team API key. Callers, schedules and webhooks all use it, and the app reads it as\n      - code: ctx.app.accounts\n      - text: .\n    - button \"Copy prompt to add an app account\": Copy prompt\n  - region \"Your accounts\":\n    - heading \"Your accounts\" [level=2]\n    - paragraph: Linked for you\n    - region \"Vault\":\n      - paragraph: Vault\n      - paragraph: The app uses this account when you use it.\n      - radiogroup \"Vault account\":\n        - list \"Vault accounts\":\n          - listitem:\n            - radio \"Vault as admin\" [checked]\n            - text: Vault as admin Working\n            - time: <time>\n            - button \"Manage Vault as admin\"\n      - button \"Connect new account\"\n"
+    },
+    {
+      "path": "journeys/test/__journeys__/api-connect.oauth-self-host/returned.aria.yml",
+      "sha": null,
+      "content_sha256": "830f8a0936f2d072607e878787fe73f72a9f73aea1768136623e9593998c9351",
+      "score": 242,
+      "content": "- link \"Skip to content\":\n  - /url: \"#main\"\n- complementary:\n  - link \"executor\":\n    - /url: /org/executor/apps\n  - navigation \"Main navigation\":\n    - link \"Apps\":\n      - /url: /org/executor/apps\n    - link \"Connections\":\n      - /url: /org/executor/connect\n    - link \"Accounts\":\n      - /url: /org/executor/accounts\n    - link \"Approvals\":\n      - /url: /org/executor/approvals\n    - link \"Groups\":\n      - /url: /org/executor/groups\n    - link \"Activity\":\n      - /url: /org/executor/activity\n    - link \"Settings\":\n      - /url: /org/executor/organization\n  - link \"Docs\":\n    - /url: https://executor.sh/docs/\n  - link \"Feedback\":\n    - /url: https://github.com/UsefulSoftwareCo/executor/issues\n  - link \"Star on GitHub\":\n    - /url: https://github.com/UsefulSoftwareCo/executor\n  - 'button \"Organization: Lab\"': Lab\n  - 'button \"Account: Lab Administrator\"': Lab Administrator\n- main:\n  - link \"Back to apps\":\n    - /url: /org/executor/apps\n    - text: Apps\n  - heading \"Vault overview\" [level=1]:\n    - link \"Vault overview\":\n      - /url: /org/executor/apps/<id:1>\n      - text: Vault\n  - button \"Publish\" [disabled]\n  - navigation \"App navigation\":\n    - link \"Overview\":\n      - /url: /org/executor/apps/<id:1>?view=overview\n    - link \"Accounts\":\n      - /url: /org/executor/apps/<id:1>?view=accounts\n    - link \"Tools\":\n      - /url: /org/executor/apps/<id:1>?view=tools\n    - link \"Skills\":\n      - /url: /org/executor/apps/<id:1>?view=skills\n    - link \"Workflows\":\n      - /url: /org/executor/apps/<id:1>?view=workflows\n    - link \"Schedules\":\n      - /url: /org/executor/apps/<id:1>?view=schedules\n    - link \"Webhooks\":\n      - /url: /org/executor/apps/<id:1>?view=webhooks\n    - link \"Source\":\n      - /url: /org/executor/apps/<id:1>?view=source\n    - link \"Versions\":\n      - /url: /org/executor/apps/<id:1>?view=versions\n    - link \"Settings\":\n      - /url: /org/executor/apps/<id:1>?view=settings\n  - region \"App accounts\":\n    - heading \"App accounts\" [level=2]\n    - paragraph: Linked for everyone\n    - heading \"No app accounts\" [level=3]\n    - paragraph:\n      - text: One account linked for everyone, such as a team API key. Callers, schedules and webhooks all use it, and the app reads it as\n      - code: ctx.app.accounts\n      - text: .\n    - button \"Copy prompt to add an app account\": Copy prompt\n  - region \"Your accounts\":\n    - heading \"Your accounts\" [level=2]\n    - paragraph: Linked for you\n    - region \"Vault\":\n      - paragraph: Vault\n      - paragraph: The app uses this account when you use it.\n      - radiogroup \"Vault account\":\n        - list \"Vault accounts\":\n          - listitem:\n            - radio \"Vault as admin\" [checked]\n            - text: Vault as admin Check failed\n            - time: <time>\n            - text: \"Vault answered 421: {\\\"_tag\\\":\\\"NetworkRefused\\\",\\\"host\\\":\\\"<stand-in>\\\",\\\"refusal\\\":{\\\"reason\\\":\\\"private_address\\\"},\\\"message\\\":\\\"Executor refused a request to <stand-in>: apps on this instance can reach only public addresses, and <stand-in> is a private, loopback or internal address. The request was not sent.\\\"}\"\n            - button \"Manage Vault as admin\"\n      - button \"Connect new account\"\n"
+    },
+    {
+      "path": "apps/local/server/test/auth-api-conformance.test.ts",
+      "sha": null,
+      "content_sha256": "f1f6d49a8ad369150d8c66e8bea0b0ce0c2a71f08c9143a1da9d652295a945a9",
+      "score": 242,
+      "content": "import { expect } from \"@effect/vitest\";\nimport { conformance, localHost, tests } from \"@executor-js/lab\";\nimport { LocalAuthApi, PairingLink } from \"@executor-js/local-server/auth\";\nimport { Effect, Redacted } from \"effect\";\nimport { HttpClientRequest, HttpClientResponse } from \"effect/http\";\nimport declarations from \"./auth-api-conformance.verifies.ts\";\n\nconst seed = 20261125;\n\ntests(declarations, {\n  \"declared-responses-only\": () =>\n    Effect.gen(function* () {\n      const host = yield* localHost;\n      const administrator = yield* host.http();\n      const paired = yield* host.http({ credential: \"none\" });\n      const link = yield* administrator.execute(HttpClientRequest.post(\"/auth/pair\"));\n      const { url } = yield* HttpClientResponse.schemaBodyJson(PairingLink)(link);\n      const token = new URL(Redacted.value(url)).hash.replace(\"#pair=\", \"\");\n      yield* paired.execute(\n        HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(\"/auth/exchange\"), { token }),\n      );\n      const report = yield* conformance({\n        api: LocalAuthApi,\n        seed,\n        samples: 40,\n        callers: [\n          { name: \"administrator\", client: administrator },\n          { name: \"anonymous\", client: yield* host.http({ credential: \"none\" }) },\n          { name: \"paired browser\", client: paired },\n          {\n            name: \"unpaired browser\",\n            client: yield* host.http({ credential: \"none\", origin: host.baseUrl }),\n          },\n          {\n            name: \"foreign origin\",\n            client: yield* host.http({ origin: \"https://elsewhere.example\" }),\n          },\n        ],\n      });\n      expect(report.undeclared).toEqual([]);\n      expect(report.outcomes).toMatchInlineSnapshot(`\n        {\n          \"DELETE /auth/session\": {\n            \"administrator → 200 success\": 6,\n            \"anonymous → 200 success\": 10,\n            \"foreign origin → 403 AuthForbidden\": 11,\n            \"paired browser → 200 success\": 9,\n            \"unpaired browser → 200 success\": 4,\n          },\n          \"GET /auth/session\": {\n            \"administrator → 200 success\": 6,\n            \"anonymous → 200 success\": 13,\n            \"foreign origin → 403 AuthForbidden\": 8,\n            \"paired browser → 200 success\": 7,\n            \"unpaired browser → 200 success\": 6,\n          },\n          \"POST /auth/exchange\": {\n            \"administrator → 400 schema rejected the request\": 1,\n            \"administrator → 401 PairingRejected\": 3,\n            \"anonymous → 400 schema rejected the request\": 2,\n            \"anonymous → 401 PairingRejected\": 8,\n            \"foreign origin → 400 schema rejected the request\": 1,\n            \"foreign origin → 403 AuthForbidden\": 8,\n            \"paired browser → 400 schema rejected the request\": 1,\n            \"paired browser → 401 PairingRejected\": 6,\n            \"unpaired browser → 400 schema rejected the request\": 1,\n            \"unpaired browser → 401 PairingRejected\": 9,\n          },\n          \"POST /auth/pair\": {\n            \"administrator → 200 success\": 7,\n            \"anonymous → 401 PairingUnauthorized\": 6,\n            \"foreign origin → 403 AuthForbidden\": 7,\n            \"paired browser → 401 PairingUnauthorized\": 10,\n            \"unpaired browser → 403 AuthForbidden\": 10,\n          },\n        }\n      `);\n    }),\n});\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 6,
+  "sensitive_files_skipped": [
+    {
+      "path": "apps/hosted/cloud/certificates/isrg-root-x1.pem",
+      "sha": "b85c8037f6b60976b2546fdbae88312c5246d9a3",
+      "size": 1939,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "ci/test/breaks/ci-remote-upload-check.secret-like-name-refused.json",
+      "sha": "c897e8cc1e5674425d37890f4c2d0c95b91ee82c",
+      "size": 169,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "lab/test/breaks/lab-api-transcript.hides-secrets-and-run-to-run-values.json",
+      "sha": "35e70e7383e9cbd78bd3fcd1aa7b8e6e78ae5e40",
+      "size": 154,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "lab/test/breaks/lab-cli-git.git-uses-executor-credentials-only.json",
+      "sha": "90536385ca0f00e8b320387116dd8ea7a87232a6",
+      "size": 213,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "packages/apps-next/test-apps/app-source/fixture/key.pem",
+      "sha": "d97c5eada5d8c52079031eef0107a4430a9617c5",
+      "size": 7,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "packages/utils/test/breaks/utils-url-policy.url-secrets-removed.json",
+      "sha": "25cbe4fd19ca5dcbac58ce23d157511977b68a5b",
+      "size": 145,
+      "reason": "sensitive_path"
+    }
+  ],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-20T10:57:06.116421+00:00"
+}

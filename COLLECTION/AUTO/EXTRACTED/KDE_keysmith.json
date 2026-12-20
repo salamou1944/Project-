@@ -1,0 +1,292 @@
+{
+  "canonical_source": "github:KDE/keysmith",
+  "repo": "KDE/keysmith",
+  "revision_sha": "ee59aeb807e7f0ac8b1523b97aa159da5dfe56c3",
+  "default_branch": "master",
+  "pushed_at": "2026-12-18T02:37:24Z",
+  "repo_updated_at": "2026-11-12T03:43:08Z",
+  "license": "GPL-3.0",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "autotests/model/CMakeLists.txt",
+      "sha": null,
+      "content_sha256": "63a8a9a558e1c9004cddd911c84cb72b98337d33ebd0e75ef41fcde5def85037",
+      "score": 131,
+      "content": "#\n# SPDX-License-Identifier: BSD-2-Clause\n# SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n#\n\nset(Test_DEP_LIBS Qt::Core Qt::Test model_lib)\n\nset(model_test_SRCS\n    milliseconds-left-for-token.cpp\n    qr-input.cpp\n)\n\necm_add_tests(${model_test_SRCS} LINK_LIBRARIES ${Test_DEP_LIBS})\n"
+    },
+    {
+      "path": "autotests/model/milliseconds-left-for-token.cpp",
+      "sha": null,
+      "content_sha256": "ff911deab0989bc52ead5c6d32d843f2f001d3692a34592bc5379ab30137251f",
+      "score": 131,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"model/accounts.h\"\n\n#include <QDateTime>\n#include <QObject>\n#include <QTest>\n\n#include <functional>\n\nclass MillisecondsLeftForTokenTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void testMillisecondsLeftForToken(void);\n    void testMillisecondsLeftForToken_data(void);\n};\n\nstatic void define_test_case(const char *testCase, const QDateTime &epoch, uint timeStep, qint64 now, qint64 left)\n{\n    QTest::newRow(qPrintable(QLatin1String(testCase))) << epoch << timeStep << now << left;\n}\n\nvoid MillisecondsLeftForTokenTest::testMillisecondsLeftForToken(void)\n{\n    QFETCH(QDateTime, epoch);\n    QFETCH(uint, timeStep);\n    QFETCH(qint64, now);\n\n    const std::function<qint64(void)> clock([now](void) -> qint64 {\n        return now;\n    });\n\n    QTEST(model::millisecondsLeftForToken(epoch, timeStep, clock), \"left\");\n}\n\nvoid MillisecondsLeftForTokenTest::testMillisecondsLeftForToken_data(void)\n{\n    QTest::addColumn<QDateTime>(\"epoch\");\n    QTest::addColumn<uint>(\"timeStep\");\n    QTest::addColumn<qint64>(\"now\");\n    QTest::addColumn<qint64>(\"left\");\n\n    define_test_case(\"at the epoch itself\", QDateTime::fromMSecsSinceEpoch(0), 30U, 0LL, 30LL * 1000LL);\n\n    const QString withLeftToGo(QLatin1String(\"with %1ms left to go\"));\n    for (qint64 left = 1000LL; left > 0; --left) {\n        QTest::newRow(qPrintable(withLeftToGo.arg(left))) << QDateTime::fromMSecsSinceEpoch(0) << 1U << 1000LL - left << left;\n    }\n\n    define_test_case(\"at the start of 'next' token\", QDateTime::fromMSecsSinceEpoch(0), 30U, 30LL * 1000LL, 30LL * 1000LL);\n    define_test_case(\"using a non-standard epoch (in the past)\", QDateTime::fromMSecsSinceEpoch(15LL * 1000LL), 30U, 30LL * 1000LL, 15LL * 1000LL);\n\n    define_test_case(\"using a non-standard epoch (in the future)\", QDateTime::fromMSecsSinceEpoch(25LL * 1000LL), 30U, 0LL, 25LL * 1000LL);\n}\n\nQTEST_APPLESS_MAIN(MillisecondsLeftForTokenTest)\n\n#include \"milliseconds-left-for-token.moc\"\n"
+    },
+    {
+      "path": "autotests/model/qr-input.cpp",
+      "sha": null,
+      "content_sha256": "9dda1abfe302aa80ade3ea1b2140d5522e90a0058fdd0f1022cd952ef9809708",
+      "score": 131,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"model/input.h\"\n#include \"model/qr.h\"\n\n#include <QTest>\n\nclass QrInputTest : public QObject // clazy:exclude=ctor-missing-parent-argument\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void testValidUri(void);\n    void testValidUri_data(void);\n    void testInvalidUri(void);\n    void testInvalidUri_data(void);\n};\n\nstatic void define_valid_test_case(const char *testCase,\n                                   const QString &uri,\n                                   const QString &name,\n                                   const QString &issuer,\n                                   const QString &secret,\n                                   const QString &counter,\n                                   uint tokenLength,\n                                   uint timeStep,\n                                   model::AccountInput::TokenType type,\n                                   model::AccountInput::TOTPAlgorithm algorithm)\n{\n    QTest::newRow(testCase) << uri << name << issuer << secret << counter << tokenLength << timeStep << type << algorithm;\n}\n\nstatic void define_invalid_test_case(const char *testCase, const QString &uri)\n{\n    QTest::newRow(testCase) << uri;\n}\n\nvoid QrInputTest::testValidUri(void)\n{\n    QFETCH(QString, uri);\n\n    model::AccountInput target;\n\n    auto result = model::QrParameters::parse(uri);\n    QVERIFY2(result, \"should be able to parse valid URIs\");\n\n    result->populate(&target);\n\n    QTEST(target.name(), \"name\");\n    QTEST(target.issuer(), \"issuer\");\n    QTEST(target.secret(), \"secret\");\n    QTEST(target.counter(), \"counter\");\n    QTEST(target.tokenLength(), \"tokenLength\");\n    QTEST(target.timeStep(), \"timeStep\");\n    QTEST(target.type(), \"type\");\n    QTEST(target.algorithm(), \"algorithm\");\n}\n\nvoid QrInputTest::testValidUri_data(void)\n{\n    QTest::addColumn<QString>(\"uri\");\n    QTest::addColumn<QString>(\"name\");\n    QTest::addColumn<QString>(\"issuer\");\n    QTest::addColumn<QString>(\"secret\");\n    QTest::addColumn<QString>(\"counter\");\n    QTest::addColumn<uint>(\"tokenLength\");\n    QTest::addColumn<uint>(\"timeStep\");\n    QTest::addColumn<model::AccountInput::TokenType>(\"type\");\n    QTest::addColumn<model::AccountInput::TOTPAlgorithm>(\"algorithm\");\n\n    define_valid_test_case(\"hotp (all fields set)\",\n                           QStringLiteral(\"otpauth://hotp/issuer:valid?secret=[REDACTED]\"),\n                           QStringLiteral(\"valid\"),\n                           QStringLiteral(\"issuer\"),\n                           QStringLiteral(\"VALUE===\"),\n                           QStringLiteral(\"42\"),\n                           8U,\n                           60U,\n                           model::AccountInput::TokenType::Hotp,\n                           model::AccountInput::TOTPAlgorithm::Sha512);\n}\n\nvoid QrInputTest::testInvalidUri(void)\n{\n    QFETCH(QString, uri);\n    QVERIFY2(!model::QrParameters::parse(uri), \"should reject invalid URIs\");\n}\n\nvoid QrInputTest::testInvalidUri_data(void)\n{\n    QTest::addColumn<QString>(\"uri\");\n\n    define_invalid_test_case(\"token length not a number\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n    define_invalid_test_case(\"token length too small\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n    define_invalid_test_case(\"token length too large\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n\n    define_invalid_test_case(\"time step not a number\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n    define_invalid_test_case(\"time step too small\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n    define_invalid_test_case(\"time step too large\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n\n    define_invalid_test_case(\"invalid base32 secret\", QStringLiteral(\"otpauth://totp/invalid?secret=19\"));\n    define_invalid_test_case(\"empty secret\", QStringLiteral(\"otpauth://totp/invalid?secret=\"));\n\n    define_invalid_test_case(\"counter not a number\", QStringLiteral(\"otpauth://hotp/invalid?secret=[REDACTED]\"));\n\n    define_invalid_test_case(\"invalid algorithm \", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n\n    define_invalid_test_case(\"name contains non-printable characters\", QStringLiteral(\"otpauth://totp/inv%00alid?secret=VALUE\"));\n\n    define_invalid_test_case(\"issuer contains non-printable characters\", QStringLiteral(\"otpauth://totp/iss%00:invalid?secret=VALUE\"));\n    define_invalid_test_case(\"issuer parameter contains non-printable characters\", QStringLiteral(\"otpauth://totp/invalid?secret=[REDACTED]\"));\n}\n\nQTEST_APPLESS_MAIN(QrInputTest)\n\n#include \"qr-input.moc\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/CMakeLists.txt",
+      "sha": null,
+      "content_sha256": "9a65666d48c645f57fabd5dc35747ee0a39919b0e01eb46c55c5f391bf5cdbcb",
+      "score": 114,
+      "content": "#\n# SPDX-License-Identifier: BSD-2-Clause\n# SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n#\n\necm_test_set_dir_properties(PREFIX_NAME_IGNORE)\n\nset(Test_DEP_LIBS Qt::Core Qt::Test account_lib account_test_lib secrets_test_lib test_lib)\nqt_add_resources(RCC_SOURCES resources/resources.qrc)\n\necm_add_test(storage-object-lifecycles.cpp ${RCC_SOURCES} LINK_LIBRARIES ${Test_DEP_LIBS} TEST_NAME storage-object-lifecycles)\necm_add_test(storage-default-lifecycle.cpp ${RCC_SOURCES} LINK_LIBRARIES ${Test_DEP_LIBS} TEST_NAME storage-default-lifecycle)\necm_add_test(storage-aborted-lifecycle.cpp ${RCC_SOURCES} LINK_LIBRARIES ${Test_DEP_LIBS} TEST_NAME storage-aborted-lifecycle)\necm_add_test(hotp-counter-update.cpp ${RCC_SOURCES} LINK_LIBRARIES ${Test_DEP_LIBS} TEST_NAME storage-hotp-counter-update)\n"
+    },
+    {
+      "path": "autotests/account/storage/storage-aborted-lifecycle.cpp",
+      "sha": null,
+      "content_sha256": "d69aaad202a031f802ead7a9cb754c71eda33dafc0dd122f7c40b96a65c4f8df",
+      "score": 114,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"account/account.h\"\n\n#include \"../../test-utils/spy.h\"\n#include \"../test-utils/output.h\"\n\n#include <QSignalSpy>\n#include <QString>\n#include <QTest>\n#include <QtDebug>\n\nstatic QString testIniResource(QLatin1String(\"test.ini\"));\n\nclass StorageAbortLifeCycleTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void initTestCase(void);\n    void testLifecycle(void);\n};\n\nvoid StorageAbortLifeCycleTest::initTestCase(void)\n{\n    QVERIFY2(test::ensureOutputDirectory(), \"output directory should be available\");\n    QVERIFY2(test::copyResourceAsWritable(QStringLiteral(\":/storage-lifecycles/starting.ini\"), testIniResource),\n             \"test corpus INI resource should be available as file\");\n}\n\nvoid StorageAbortLifeCycleTest::testLifecycle(void)\n{\n    const QString iniResource = test::path(testIniResource);\n\n    const accounts::SettingsProvider settings([&iniResource](const accounts::PersistenceAction &action) -> void {\n        QSettings data(iniResource, QSettings::IniFormat);\n        action(data);\n    });\n\n    accounts::AccountStorage *uut = accounts::AccountStorage::open(settings);\n    QSignalSpy error(uut, &accounts::AccountStorage::error);\n    QSignalSpy loaded(uut, &accounts::AccountStorage::loaded);\n    QSignalSpy accountAdded(uut, &accounts::AccountStorage::added);\n    QSignalSpy storageDisposed(uut, &accounts::AccountStorage::disposed);\n    QSignalSpy storageCleaned(uut, &accounts::AccountStorage::destroyed);\n\n    accounts::AccountSecret *secret = [REDACTED];\n    QSignalSpy existingPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy newPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy keyAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordRequestsCancelled(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy secretCleaned(secret, &accounts::AccountSecret::destroyed);\n\n    // first phase:  expect that unlocking is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(existingPasswordNeeded), \"(existing) password should be asked by now\");\n    QCOMPARE(newPasswordNeeded.count(), 0);\n\n    // second phase: check that disposing storage cleans up objects properly\n    uut->dispose();\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordRequestsCancelled), \"account secret should have signalled cancellation by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(storageDisposed), \"storage should be disposed of by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(secretCleaned), \"account secret should be cleaned up by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(storageCleaned), \"storage should be cleaned up by now\");\n\n    QCOMPARE(passwordAvailable.count(), 0);\n    QCOMPARE(keyAvailable.count(), 0);\n    QCOMPARE(accountAdded.count(), 0);\n    QCOMPARE(loaded.count(), 0);\n    QCOMPARE(error.count(), 1);\n}\n\nQTEST_MAIN(StorageAbortLifeCycleTest)\n\n#include \"storage-aborted-lifecycle.moc\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/storage-default-lifecycle.cpp",
+      "sha": null,
+      "content_sha256": "d93e681b46a476fcc550f6243db2a18e0403da8408756ace1a3506cf0960dbc7",
+      "score": 114,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"account/account.h\"\n\n#include \"../../test-utils/spy.h\"\n#include \"../test-utils/output.h\"\n\n#include <QDateTime>\n#include <QFile>\n#include <QList>\n#include <QSignalSpy>\n#include <QString>\n#include <QTest>\n#include <QtDebug>\n\nstatic QString testIniResource(QLatin1String(\"test.ini\"));\n\nclass StorageDefaultLifeCycleTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void initTestCase(void);\n    void testLifecycle(void);\n};\n\nvoid StorageDefaultLifeCycleTest::initTestCase(void)\n{\n    QVERIFY2(test::ensureOutputDirectory(), \"output directory should be available\");\n    QVERIFY2(test::copyResourceAsWritable(QStringLiteral(\":/storage-lifecycles/starting.ini\"), testIniResource),\n             \"test corpus INI resource should be available as file\");\n}\n\nvoid StorageDefaultLifeCycleTest::testLifecycle(void)\n{\n    const QString iniResource = test::path(testIniResource);\n    const QString samleAccountFullName(QLatin1String(\"autotests:valid-hotp-sample-1\"));\n\n    const accounts::SettingsProvider settings([&iniResource](const accounts::PersistenceAction &action) -> void {\n        QSettings data(iniResource, QSettings::IniFormat);\n        action(data);\n    });\n\n    accounts::AccountStorage *uut = accounts::AccountStorage::open(settings);\n    QSignalSpy error(uut, &accounts::AccountStorage::error);\n    QSignalSpy loaded(uut, &accounts::AccountStorage::loaded);\n    QSignalSpy accountAdded(uut, &accounts::AccountStorage::added);\n    QSignalSpy storageDisposed(uut, &accounts::AccountStorage::disposed);\n    QSignalSpy storageCleaned(uut, &accounts::AccountStorage::destroyed);\n\n    accounts::AccountSecret *secret = [REDACTED];\n    QSignalSpy existingPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy newPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy keyAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordRequestsCancelled(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy secretCleaned(secret, &accounts::AccountSecret::destroyed);\n\n    // first phase: check that account objects can be loaded from storage\n    QCOMPARE(uut->isLoaded(), false);\n    QCOMPARE(uut->hasError(), false);\n\n    // expect that unlocking is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(existingPasswordNeeded), \"(existing) password should be asked by now\");\n    QCOMPARE(newPasswordNeeded.count(), 0);\n\n    QString password(QLatin1String(\"password\"));\n    secret->answerExistingPassword(password);\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordAvailable), \"(existing) password should have been accepted by now\");\n    QCOMPARE(password, QString(QLatin1String(\"********\")));\n\n    QVERIFY2(test::signal_eventually_emitted_once(keyAvailable, 2500), \"key should have been derived by now\");\n\n    // expect that loading is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(loaded), \"sample account should be loaded by now\");\n    QCOMPARE(uut->isLoaded(), true);\n    QCOMPARE(uut->hasError(), false);\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(accountAdded.count(), 1);\n    QCOMPARE(accountAdded.at(0).at(0), samleAccountFullName);\n\n    accounts::Account *sampleAccount = uut->get(samleAccountFullName);\n    QVERIFY2(sampleAccount != nullptr, \"get() should return the sample account\");\n\n    QSignalSpy sampleAccountCleaned(sampleAccount, &accounts::Account::destroyed);\n\n    // second phase: check that disposing storage cleans up objects properly\n    uut->dispose();\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordRequestsCancelled), \"account secret should have signalled cancellation by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(storageDisposed), \"storage should be disposed of by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(sampleAccountCleaned), \"sample account should be cleaned up by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(secretCleaned), \"account secret should be cleaned up by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(storageCleaned), \"storage should be cleaned up by now\");\n}\n\nQTEST_MAIN(StorageDefaultLifeCycleTest)\n\n#include \"storage-default-lifecycle.moc\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/hotp-counter-update.cpp",
+      "sha": null,
+      "content_sha256": "30c0cf1ef74b74a5613aea297cae85363daf8496da445856a0ede802680896d0",
+      "score": 114,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"account/account.h\"\n\n#include \"../../secrets/test-utils/random.h\"\n#include \"../../test-utils/spy.h\"\n#include \"../test-utils/output.h\"\n\n#include <QDateTime>\n#include <QFile>\n#include <QList>\n#include <QSignalSpy>\n#include <QString>\n#include <QTest>\n#include <QtDebug>\n\nstatic QString testIniResource(QLatin1String(\"test.ini\"));\nstatic QString testIniLockFile(QLatin1String(\"test.ini.lock\"));\n\nclass HotpCounterUpdateTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void initTestCase(void);\n    void testCounterUpdate(void);\n};\n\nvoid HotpCounterUpdateTest::initTestCase(void)\n{\n    QVERIFY2(test::ensureOutputDirectory(), \"output directory should be available\");\n    QVERIFY2(test::copyResourceAsWritable(QStringLiteral(\":/counter-update/starting.ini\"), testIniResource),\n             \"test corpus INI resource should be available as file\");\n}\n\nvoid HotpCounterUpdateTest::testCounterUpdate(void)\n{\n    const QString iniResource = test::path(testIniResource);\n    const QString sampleAccountName(QLatin1String(\"valid-hotp-sample-1\"));\n    const QString originalToken(QLatin1String(\"755224\"));\n    const QString updatedToken(QLatin1String(\"287082\"));\n\n    const accounts::SettingsProvider settings([&iniResource](const accounts::PersistenceAction &action) -> void {\n        QSettings data(iniResource, QSettings::IniFormat);\n        action(data);\n    });\n\n    QThread *thread = new QThread(this);\n    QSignalSpy threadStarted(thread, &QThread::started);\n    QSignalSpy threadFinished(thread, &QThread::finished);\n    QSignalSpy threadCleaned(thread, &QThread::destroyed);\n\n    thread->start();\n    QVERIFY2(test::signal_eventually_emitted_once(threadStarted), \"worker thread should be running by now\");\n\n    accounts::AccountSecret *secret = new accounts::AccountSecret(&test::fakeRandom);\n    QSignalSpy existingPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy newPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy keyAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordRequestsCancelled(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy secretCleaned(secret, &accounts::AccountSecret::destroyed);\n\n    accounts::AccountStorage *uut = new accounts::AccountStorage(settings, thread, secret);\n    QSignalSpy error(uut, &accounts::AccountStorage::error);\n    QSignalSpy loaded(uut, &accounts::AccountStorage::loaded);\n    QSignalSpy accountAdded(uut, &accounts::AccountStorage::added);\n    QSignalSpy accountRemoved(uut, &accounts::AccountStorage::removed);\n    QSignalSpy storageDisposed(uut, &accounts::AccountStorage::disposed);\n    QSignalSpy storageCleaned(uut, &accounts::AccountStorage::destroyed);\n\n    // first phase: check that account objects can be loaded from storage\n\n    // expect that unlocking is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(existingPasswordNeeded), \"(existing) password should be asked by now\");\n    QCOMPARE(newPasswordNeeded.count(), 0);\n\n    QString password(QLatin1String(\"password\"));\n    secret->answerExistingPassword(password);\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordAvailable), \"(existing) password should have been accepted by now\");\n    QCOMPARE(password, QString(QLatin1String(\"********\")));\n\n    QVERIFY2(test::signal_eventually_emitted_once(keyAvailable, 2500), \"key should have been derived by now\");\n\n    // expect that loading is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(loaded), \"sample account should be loaded by now\");\n    QCOMPARE(uut->isLoaded(), true);\n    QCOMPARE(uut->hasError(), false);\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(accountAdded.count(), 1);\n    QCOMPARE(accountAdded.at(0).at(0), sampleAccountName);\n\n    accounts::Account *sampleAccount = uut->get(sampleAccountName);\n    QVERIFY2(sampleAccount != nullptr, \"get() should return the sample account\");\n\n    QSignalSpy sampleAccountUpdated(sampleAccount, &accounts::Account::updated);\n    QSignalSpy sampleAccountRemoved(sampleAccount, &accounts::Account::removed);\n    QSignalSpy sampleAccountCleaned(sampleAccount, &accounts::Account::destroyed);\n    QSignalSpy sampleAccountTokenUpdated(sampleAccount, &accounts::Account::tokenChanged);\n\n    QCOMPARE(sampleAccount->name(), sampleAccountName);\n    QCOMPARE(sampleAccount->issuer(), QString());\n    QCOMPARE(sampleAccount->algorithm(), accounts::Account::Hotp);\n    QCOMPARE(sampleAccount->token(), QString());\n\n    QCOMPARE(sampleAccount->counter(), 0ULL);\n    QCOMPARE(sampleAccount->tokenLength(), 6);\n    QCOMPARE(sampleAccount->offset(), std::nullopt);\n    QCOMPARE(sampleAccount->checksum(), false);\n\n    QFile initialLockFile(test::path(testIniLockFile));\n    QVERIFY2(!initialLockFile.exists(), \"initial: lock file should not be present anymore\");\n\n    QFile initialIni(iniResource);\n    QVERIFY2(initialIni.exists(), \"initial: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/counter-update/starting.ini\")));\n\n    // second phase: check that hotp tokens can be (re)computed\n    sampleAccount->recompute();\n\n    QVERIFY2(test::signal_eventually_emitted_once(sampleAccountTokenUpdated), \"sample account token should be recomputed by now\");\n    QCOMPARE(sampleAccountTokenUpdated.at(0).at(0), originalToken);\n\n    QFile afterComputingTokenLockFile(test::path(testIniLockFile));\n    QVERIFY2(!afterComputingTokenLockFile.exists(), \"after computing token: lock file should still not be present\");\n\n    QFile afterComputingTokenIni(iniResource);\n    QVERIFY2(afterComputingTokenIni.exists(), \"after computing token: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/counter-update/starting.ini\")));\n\n    // third phase: check that hotp counters can be updated in storage\n    sampleAccount->advanceCounter();\n\n    QVERIFY2(test::signal_eventually_emitted_once(sampleAccountUpdated), \"sample account should be updated in storage by now\");\n    QVERIFY2(test::signal_eventually_emitted_twice(sampleAccountTokenUpdated), \"sample account token should be updated to the new counter by now\");\n    QCOMPARE(sampleAccountTokenUpdated.at(1).at(0).toString(), updatedToken);\n    QCOMPARE(uut->hasError(), false);\n    QCOMPARE(error.count(), 0);\n\n    QFile afterUpdatingCounterLockFile(test::path(testIniLockFile));\n    QVERIFY2(!afterUpdatingCounterLockFile.exists(), \"after updating counter: lock file should not be present anymore\");\n\n    QFile afterUpdatingCounterIni(iniResource);\n    QVERIFY2(afterUpdatingCounterIni.exists(), \"after updating counter: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/counter-update/after-updating-counter.ini\")));\n\n    // fourth phase: check that disposing storage cleans up objects properly\n    uut->dispose();\n\n    QVERIFY2(test::signal_eventually_emitted_once(storageDisposed), \"storage should be disposed of by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(passwordRequestsCancelled), \"account secret should have signalled cancellation by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(sampleAccountCleaned), \"sample account should be cleaned up by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(secretCleaned), \"account secret should be cleaned up by now\");\n\n    // fifth phase: check the sum-total effects\n\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(loaded.count(), 1);\n    QCOMPARE(accountAdded.count(), 1);\n    QCOMPARE(accountRemoved.count(), 0);\n    QCOMPARE(sampleAccountRemoved.count(), 0);\n    QCOMPARE(sampleAccountCleaned.count(), 1);\n\n    QFile finalIni(iniResource);\n    QVERIFY2(finalIni.exists(), \"final: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/counter-update/after-updating-counter.ini\")));\n\n    // sixth phase: wind down test\n    QCOMPARE(threadFinished.count(), 0);\n\n    thread->quit();\n    QVERIFY2(test::signal_eventually_emitted_once(threadFinished), \"thread should be finished by now\");\n\n    thread->deleteLater();\n    QVERIFY2(test::signal_eventually_emitted_once(threadCleaned), \"thread should be cleaned up by now\");\n\n    uut->deleteLater();\n    QVERIFY2(test::signal_eventually_emitted_once(storageCleaned), \"storage should be cleaned up by now\");\n}\n\nQTEST_MAIN(HotpCounterUpdateTest)\n\n#include \"hotp-counter-update.moc\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/storage-object-lifecycles.cpp",
+      "sha": null,
+      "content_sha256": "33efd87a6a00cb9aca2036959e53176402c41a0b5008a1738af0c479b93167c9",
+      "score": 114,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"account/account.h\"\n\n#include \"../../secrets/test-utils/random.h\"\n#include \"../../test-utils/spy.h\"\n#include \"../test-utils/output.h\"\n\n#include <QDateTime>\n#include <QFile>\n#include <QList>\n#include <QSignalSpy>\n#include <QString>\n#include <QTest>\n#include <QtDebug>\n\n#include <string.h>\n\nstatic QString testIniResource(QLatin1String(\"test.ini\"));\nstatic QString testIniLockFile(QLatin1String(\"test.ini.lock\"));\n\nclass StorageLifeCyclesTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void initTestCase(void);\n    void testLifecycle(void);\n};\n\nvoid StorageLifeCyclesTest::initTestCase(void)\n{\n    QVERIFY2(test::ensureOutputDirectory(), \"output directory should be available\");\n    QVERIFY2(test::copyResourceAsWritable(QStringLiteral(\":/storage-lifecycles/starting.ini\"), testIniResource),\n             \"test corpus INI resource should be available as file\");\n}\n\nvoid StorageLifeCyclesTest::testLifecycle(void)\n{\n    const QString iniResource = test::path(testIniResource);\n    const QString initialAccountFullName(QLatin1String(\"autotests:valid-hotp-sample-1\"));\n    const QString addedAccountFullName(QLatin1String(\"autotests:valid-totp-sample-1\"));\n    const QString accountIssuer(QLatin1String(\"autotests\"));\n    const QString initialAccountName(QLatin1String(\"valid-hotp-sample-1\"));\n    const QString addedAccountName(QLatin1String(\"valid-totp-sample-1\"));\n\n    const accounts::SettingsProvider settings([&iniResource](const accounts::PersistenceAction &action) -> void {\n        QSettings data(iniResource, QSettings::IniFormat);\n        action(data);\n    });\n\n    QThread *thread = new QThread(this);\n    QSignalSpy threadStarted(thread, &QThread::started);\n    QSignalSpy threadFinished(thread, &QThread::finished);\n    QSignalSpy threadCleaned(thread, &QThread::destroyed);\n\n    thread->start();\n    QVERIFY2(test::signal_eventually_emitted_once(threadStarted), \"worker thread should be running by now\");\n\n    accounts::AccountSecret *secret = new accounts::AccountSecret(&test::fakeRandom);\n    QSignalSpy existingPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy newPasswordNeeded(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy keyAvailable(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy passwordRequestsCancelled(secret, &accounts::AccountSecret:[REDACTED];\n    QSignalSpy secretCleaned(secret, &accounts::AccountSecret::destroyed);\n\n    accounts::AccountStorage *uut = new accounts::AccountStorage(settings, thread, secret);\n    QSignalSpy error(uut, &accounts::AccountStorage::error);\n    QSignalSpy loaded(uut, &accounts::AccountStorage::loaded);\n    QSignalSpy accountAdded(uut, &accounts::AccountStorage::added);\n    QSignalSpy accountRemoved(uut, &accounts::AccountStorage::removed);\n    QSignalSpy storageDisposed(uut, &accounts::AccountStorage::disposed);\n    QSignalSpy storageCleaned(uut, &accounts::AccountStorage::destroyed);\n\n    // first phase: check that account objects can be loaded from storage\n    QCOMPARE(uut->isLoaded(), false);\n    QCOMPARE(uut->hasError(), false);\n    QCOMPARE(accountAdded.count(), 0);\n    QCOMPARE(loaded.count(), 0);\n    QCOMPARE(error.count(), 0);\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountName, accountIssuer), \"sample account, issuer should still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountFullName), \"sample account (full name) should still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountName, accountIssuer), \"new account, issuer should still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountFullName), \"new account (full name) should still be available\");\n    QCOMPARE(uut->accounts(), QList<QString>());\n\n    // expect that unlocking is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(existingPasswordNeeded), \"(existing) password should be asked by now\");\n    QCOMPARE(newPasswordNeeded.count(), 0);\n\n    QString password(QLatin1String(\"password\"));\n    secret->answerExistingPassword(password);\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordAvailable), \"(existing) password should have been accepted by now\");\n    QCOMPARE(password, QString(QLatin1String(\"********\")));\n\n    QVERIFY2(test::signal_eventually_emitted_once(keyAvailable, 2500), \"key should have been derived by now\");\n\n    // expect that loading is scheduled automatically, so advancing the event loop should trigger the signal\n    QVERIFY2(test::signal_eventually_emitted_once(loaded), \"sample account should be loaded by now\");\n    QCOMPARE(uut->isLoaded(), true);\n    QCOMPARE(uut->hasError(), false);\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(accountAdded.count(), 1);\n    QCOMPARE(accountAdded.at(0).at(0), initialAccountFullName);\n\n    QVERIFY2(!uut->isAccountStillAvailable(initialAccountName, accountIssuer), \"sample account, issuer should no longer be available\");\n    QVERIFY2(!uut->isAccountStillAvailable(initialAccountFullName), \"sample account (full name) should no longer be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountName, accountIssuer), \"new account, issuer should still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountFullName), \"new account (full name) should still be available\");\n    QCOMPARE(uut->accounts(), QList<QString>() << initialAccountFullName);\n\n    QVERIFY2(uut->contains(initialAccountName, accountIssuer), \"contains(name, issuer) should report the sample account\");\n    QVERIFY2(uut->contains(initialAccountFullName), \"contains(full name) should report the sample account\");\n\n    accounts::Account *initialAccount = uut->get(initialAccountFullName);\n    QVERIFY2(initialAccount != nullptr, \"get(full name) should return the sample account\");\n    QCOMPARE(uut->get(initialAccountName, accountIssuer), initialAccount);\n\n    QSignalSpy initialAccountRemoved(initialAccount, &accounts::Account::removed);\n    QSignalSpy initialAccountCleaned(initialAccount, &accounts::Account::destroyed);\n\n    QCOMPARE(initialAccount->name(), initialAccountName);\n    QCOMPARE(initialAccount->issuer(), accountIssuer);\n    QCOMPARE(initialAccount->algorithm(), accounts::Account::Hotp);\n    QCOMPARE(initialAccount->token(), QString());\n\n    QCOMPARE(initialAccount->counter(), 42ULL);\n    QCOMPARE(initialAccount->tokenLength(), 7);\n    QCOMPARE(initialAccount->offset(), std::nullopt);\n    QCOMPARE(initialAccount->checksum(), false);\n\n    QFile initialLockFile(test::path(testIniLockFile));\n    QVERIFY2(!initialLockFile.exists(), \"initial: lock file should not be present anymore\");\n\n    QFile initialIni(iniResource);\n    QVERIFY2(initialIni.exists(), \"initial: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/storage-lifecycles/starting.ini\")));\n\n    // second phase: check that account objects can be removed from storage\n    QCOMPARE(accountRemoved.count(), 0);\n\n    initialAccount->remove();\n\n    QVERIFY2(test::signal_eventually_emitted_once(accountRemoved), \"sample account should be removed from storage by now\");\n    QCOMPARE(accountRemoved.at(0).at(0), initialAccountFullName);\n\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountName, accountIssuer), \"sample account, issuer should again be available\");\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountFullName), \"sample account (full name) should again be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountName, accountIssuer), \"new account, issuer should still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(addedAccountFullName), \"new account (full name) should still be available\");\n    QCOMPARE(uut->accounts(), QList<QString>());\n\n    QVERIFY2(!uut->contains(initialAccountName, accountIssuer), \"contains(name, issuer) should no longer report the sample account\");\n    QVERIFY2(!uut->contains(initialAccountFullName), \"contains(full name) should no longer report the sample account\");\n    QVERIFY2(uut->get(initialAccountFullName) == nullptr, \"get(full name) should no longer return the sample account\");\n    QVERIFY2(uut->get(initialAccountName, accountIssuer) == nullptr, \"get(name, issuer) should no longer return the sample account\");\n\n    QFile afterRemovingLockFile(test::path(testIniLockFile));\n    QVERIFY2(!afterRemovingLockFile.exists(), \"after removing: lock file should not be present anymore\");\n\n    QFile afterRemovingIni(iniResource);\n    QVERIFY2(afterRemovingIni.exists(), \"after removing: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/storage-lifecycles/after-removing.ini\")));\n\n    QVERIFY2(test::signal_eventually_emitted_once(initialAccountRemoved), \"sample account should have signalled its own removal by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(initialAccountCleaned), \"sample account should be cleaned up by now\");\n\n    // third phase: check that new account objects can be added to storage\n    uut->addTotp(addedAccountName, accountIssuer, QLatin1String(\"NBSWY3DPFQQHO33SNRSCC===\"), 8U, 42U);\n\n    QVERIFY2(test::signal_eventually_emitted_twice(accountAdded), \"new account should be added to storage by now\");\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(accountAdded.at(1).at(0), addedAccountFullName);\n\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountName, accountIssuer), \"sample account, issuer should again still be available\");\n    QVERIFY2(uut->isAccountStillAvailable(initialAccountFullName), \"sample account (full name) should again still be available\");\n    QVERIFY2(!uut->isAccountStillAvailable(addedAccountName, accountIssuer), \"new account, issuer should no longer be available\");\n    QVERIFY2(!uut->isAccountStillAvailable(addedAccountFullName), \"new account (full name) should no longer be available\");\n    QCOMPARE(uut->accounts(), QList<QString>() << addedAccountFullName);\n\n    QVERIFY2(uut->contains(addedAccountName, accountIssuer), \"contains(name, issuer) should report the new account\");\n    QVERIFY2(uut->contains(addedAccountFullName), \"contains(full name) should report the new account\");\n\n    accounts::Account *addedAccount = uut->get(addedAccountFullName);\n    QVERIFY2(addedAccount != nullptr, \"get(full name) should return the new account\");\n    QCOMPARE(uut->get(addedAccountName, accountIssuer), addedAccount);\n\n    QSignalSpy addedAccountRemoved(addedAccount, &accounts::Account::removed);\n    QSignalSpy addedAccountCleaned(addedAccount, &accounts::Account::destroyed);\n\n    QCOMPARE(addedAccount->name(), addedAccountName);\n    QCOMPARE(addedAccount->issuer(), accountIssuer);\n    QCOMPARE(addedAccount->algorithm(), accounts::Account::Totp);\n    QCOMPARE(addedAccount->token(), QString());\n\n    QCOMPARE(addedAccount->timeStep(), 42U);\n    QCOMPARE(addedAccount->tokenLength(), 8);\n    QCOMPARE(addedAccount->epoch(), QDateTime::fromMSecsSinceEpoch(0));\n    QCOMPARE(addedAccount->hash(), accounts::Account::Sha1);\n\n    QFile afterAddingLockFile(test::path(testIniLockFile));\n    QVERIFY2(!afterAddingLockFile.exists(), \"after adding: lock file should not be present anymore\");\n\n    QFile afterAddingIni(iniResource);\n    QVERIFY2(afterAddingIni.exists(), \"after adding: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/storage-lifecycles/after-adding.ini\")));\n\n    // fourth phase: check that disposing storage cleans up objects properly\n    uut->dispose();\n\n    QVERIFY2(!uut->isAccountStillAvailable(initialAccountName, accountIssuer), \"sample account, issuer should again no longer be available\");\n    QVERIFY2(!uut->isAccountStillAvailable(initialAccountFullName), \"sample account (full name) should again no longer be available\");\n    QVERIFY2(!uut->isAccountStillAvailable(addedAccountName, accountIssuer), \"new account, issuer should no longer be available still\");\n    QVERIFY2(!uut->isAccountStillAvailable(addedAccountFullName), \"new account (full name) should no longer be available still\");\n    QCOMPARE(uut->accounts(), QList<QString>());\n\n    QVERIFY2(!uut->contains(addedAccountName, accountIssuer), \"contains(name, issuer) should no longer report the new account\");\n    QVERIFY2(!uut->contains(addedAccountFullName), \"contains(full name) should no longer report the new account\");\n    QVERIFY2(uut->get(addedAccountFullName) == nullptr, \"get(full name) should no longer return the new account\");\n    QVERIFY2(uut->get(addedAccountName, accountIssuer) == nullptr, \"get(name, issuer) should no longer return the new account\");\n\n    QVERIFY2(test::signal_eventually_emitted_once(passwordRequestsCancelled), \"account secret should have signalled cancellation by now\");\n\n    /*\n     * The disposed() signal is the hook for consuming code to know when to drop objects.\n     * Check that it is emitted *before* account objects are actually destroyed, i.e that the signal arrives before, and not after the fact.\n     */\n    QVERIFY2(test::signal_eventually_emitted_once(storageDisposed), \"storage should be disposed of by now\");\n    QCOMPARE(addedAccountCleaned.count(), 0);\n\n    QVERIFY2(test::signal_eventually_emitted_once(addedAccountCleaned), \"new account should be disposed of by now\");\n    QVERIFY2(test::signal_eventually_emitted_once(secretCleaned), \"account secret should be cleaned up by now\");\n\n    // fifth phase: check the sum-total effects\n\n    QCOMPARE(error.count(), 0);\n    QCOMPARE(loaded.count(), 1);\n    QCOMPARE(addedAccountRemoved.count(), 0);\n    QCOMPARE(accountAdded.count(), 2);\n    QCOMPARE(accountRemoved.count(), 1);\n    QCOMPARE(initialAccountRemoved.count(), 1);\n    QCOMPARE(initialAccountCleaned.count(), 1);\n    QCOMPARE(addedAccountRemoved.count(), 0);\n    QCOMPARE(addedAccountCleaned.count(), 1);\n\n    QFile finalIni(iniResource);\n    QVERIFY2(finalIni.exists(), \"final: accounts file should still exist\");\n    QCOMPARE(test::slurp(iniResource), test::slurp(QLatin1String(\":/storage-lifecycles/after-adding.ini\")));\n\n    // sixth phase: wind down test\n    QCOMPARE(threadFinished.count(), 0);\n\n    thread->quit();\n    QVERIFY2(test::signal_eventually_emitted_once(threadFinished), \"thread should be finished by now\");\n\n    thread->deleteLater();\n    QVERIFY2(test::signal_eventually_emitted_once(threadCleaned), \"thread should be cleaned up by now\");\n\n    uut->deleteLater();\n    QVERIFY2(test::signal_eventually_emitted_once(storageCleaned), \"storage should be cleaned up by now\");\n}\n\nQTEST_MAIN(StorageLifeCyclesTest)\n\n#include \"storage-object-lifecycles.moc\"\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/validation/CMakeLists.txt",
+      "sha": null,
+      "content_sha256": "07f6631edff59aef1f4632b7092c53ead02d72891a56bd9808a6b13eb119c696",
+      "score": 112,
+      "content": "#\n# SPDX-License-Identifier: BSD-2-Clause\n# SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n#\n\necm_test_set_dir_properties(PREFIX_NAME_IGNORE)\n\nset(Test_DEP_LIBS Qt::Core Qt::Test account_lib)\n\nset(validation_test_SRCS\n    account-validation.cpp\n)\n\necm_add_tests(\n    ${validation_test_SRCS}\n    LINK_LIBRARIES ${Test_DEP_LIBS}\n)\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/resources.qrc",
+      "sha": null,
+      "content_sha256": "9b678475da0521d40477066d7d476b6e8b7890ed1b5b20406b2c31bdd6abb6b8",
+      "score": 112,
+      "content": "<!--\n  - SPDX-License-Identifier: BSD-2-Clause\n  - SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n  -\n -->\n<RCC>\n    <qresource prefix=\"/\">\n        <file>storage-lifecycles/starting.ini</file>\n        <file>storage-lifecycles/after-removing.ini</file>\n        <file>storage-lifecycles/after-adding.ini</file>\n        <file>counter-update/starting.ini</file>\n        <file>counter-update/after-updating-counter.ini</file>\n    </qresource>\n</RCC>\n"
+    },
+    {
+      "path": "autotests/account/validation/account-validation.cpp",
+      "sha": null,
+      "content_sha256": "a28c9c84d2f8fdf4daaae692a1ff3305dabe8a649f10138c4b22e7be8f80e3ab",
+      "score": 112,
+      "content": "/*\n * SPDX-License-Identifier: GPL-3.0-or-later\n * SPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n */\n#include \"account/validation.h\"\n\n#include <QObject>\n#include <QTest>\n\nclass AccountValidationTest : public QObject\n{\n    Q_OBJECT\nprivate Q_SLOTS:\n    void checkId(void);\n    void checkId_data(void);\n    void checkName(void);\n    void checkName_data(void);\n    void checkSecret(void);\n    void checkSecret_data(void);\n    void checkTokenLength(void);\n    void checkTokenLength_data(void);\n    void checkTimeStep(void);\n    void checkTimeStep_data(void);\n};\n\nvoid AccountValidationTest::checkId(void)\n{\n    QFETCH(QUuid, id);\n    QTEST(accounts::checkId(id), \"expected\");\n}\n\nvoid AccountValidationTest::checkName(void)\n{\n    QFETCH(QString, name);\n    QTEST(accounts::checkName(name), \"expected\");\n}\n\nvoid AccountValidationTest::checkSecret(void)\n{\n    QFETCH(QString, secret);\n    QTEST(accounts::checkSecret(secret), \"expected\");\n}\n\nvoid AccountValidationTest::checkTokenLength(void)\n{\n    QFETCH(int, tokenLength);\n    QTEST(accounts::checkTokenLength(tokenLength), \"expected\");\n}\n\nvoid AccountValidationTest::checkTimeStep(void)\n{\n    QFETCH(uint, timeStep);\n    QTEST(accounts::checkTimeStep(timeStep), \"expected\");\n}\n\nvoid AccountValidationTest::checkId_data()\n{\n    QTest::addColumn<QUuid>(\"id\");\n    QTest::addColumn<bool>(\"expected\");\n\n    QTest::newRow(\"implicit null uuid\") << QUuid() << false;\n    QTest::newRow(\"explicit null uuid\") << QUuid(QLatin1String(\"00000000-0000-0000-0000-000000000000\")) << false;\n    QTest::newRow(\"valid uuid\") << QUuid(QLatin1String(\"52c32412-8472-4fdc-8fad-2d53ecffd391\")) << true;\n}\n\nvoid AccountValidationTest::checkName_data()\n{\n    QTest::addColumn<QString>(\"name\");\n    QTest::addColumn<bool>(\"expected\");\n\n    QTest::newRow(\"null value\") << QString() << false;\n    QTest::newRow(\"empty name\") << QString(QLatin1String(\"\")) << false;\n    QTest::newRow(\"valid name\") << QString(QLatin1String(\"something\")) << true;\n}\n\nvoid AccountValidationTest::checkSecret_data()\n{\n    QTest::addColumn<QString>(\"secret\");\n    QTest::addColumn<bool>(\"expected\");\n\n    QTest::newRow(\"null value\") << QString() << false;\n    QTest::newRow(\"empty secret\") << QString(QLatin1String(\"\")) << false;\n    QTest::newRow(\"valid secret\") << QString(QLatin1String(\"ONSWG4TFOQ======\")) << true;\n}\n\nvoid AccountValidationTest::checkTokenLength_data()\n{\n    QTest::addColumn<int>(\"tokenLength\");\n    QTest::addColumn<bool>(\"expected\");\n\n    QTest::newRow(\"too small\") << 5 << false;\n    QTest::newRow(\"too large\") << 11 << false;\n    QTest::newRow(\"minimum\") << 6 << true;\n    QTest::newRow(\"maximum\") << 8 << true;\n}\n\nvoid AccountValidationTest::checkTimeStep_data()\n{\n    QTest::addColumn<uint>(\"timeStep\");\n    QTest::addColumn<bool>(\"expected\");\n\n    QTest::newRow(\"too small\") << 0U << false;\n    QTest::newRow(\"minimum\") << 1U << true;\n    QTest::newRow(\"default\") << 30U << true;\n}\n\nQTEST_APPLESS_MAIN(AccountValidationTest)\n\n#include \"account-validation.moc\"\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/counter-update/after-updating-counter.ini.license",
+      "sha": null,
+      "content_sha256": "8ccf29449cb8170a14745319c9e4163cb1e5a3e8d1506cd2efd24fc6b3f649dc",
+      "score": 110,
+      "content": "SPDX-License-Identifier: CC0-1.0\nSPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/starting.ini",
+      "sha": null,
+      "content_sha256": "be85ab996d558cb4e5e4815168b94799cc326b15aa378377104458d1cb239ab0",
+      "score": 110,
+      "content": "[master-key]\nalgorithm=2\nchallenge=G8MxLVGBZDbJ0ieJMUV5AV90YazOD4tE\ncpu=1\nlength=32\nmemory=8192\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nsalt=\"MDEyMzQ1Njc4OUFCQ0RFRg==\"\n\n[%7B072a645d-6c26-57cc-81eb-d9ef3b9b39e2%7D]\naccount=valid-hotp-sample-1\ncounter=42\nissuer=autotests\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\npinLength=7\nsecret=\"[REDACTED]\"\ntype=hotp\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/after-adding.ini.license",
+      "sha": null,
+      "content_sha256": "8ccf29449cb8170a14745319c9e4163cb1e5a3e8d1506cd2efd24fc6b3f649dc",
+      "score": 110,
+      "content": "SPDX-License-Identifier: CC0-1.0\nSPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/after-adding.ini",
+      "sha": null,
+      "content_sha256": "a54f731e73e29eaca55a9e4176f07516316fd8cf6d4e30c8eea06d05c98b95bf",
+      "score": 110,
+      "content": "[master-key]\nalgorithm=2\nchallenge=G8MxLVGBZDbJ0ieJMUV5AV90YazOD4tE\ncpu=1\nlength=32\nmemory=8192\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nsalt=\"MDEyMzQ1Njc4OUFCQ0RFRg==\"\n\n[%7B3ff3fc9b-9e8c-50aa-8f51-99d213843761%7D]\naccount=valid-totp-sample-1\nepoch=1970-01-01T00:00:00.000Z\nhash=Sha1\nissuer=autotests\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\npinLength=8\nsecret=\"[REDACTED]\"\ntimeStep=42\ntype=totp\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/after-removing.ini.license",
+      "sha": null,
+      "content_sha256": "8ccf29449cb8170a14745319c9e4163cb1e5a3e8d1506cd2efd24fc6b3f649dc",
+      "score": 110,
+      "content": "SPDX-License-Identifier: CC0-1.0\nSPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/counter-update/starting.ini.license",
+      "sha": null,
+      "content_sha256": "8ccf29449cb8170a14745319c9e4163cb1e5a3e8d1506cd2efd24fc6b3f649dc",
+      "score": 110,
+      "content": "SPDX-License-Identifier: CC0-1.0\nSPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/starting.ini.license",
+      "sha": null,
+      "content_sha256": "8ccf29449cb8170a14745319c9e4163cb1e5a3e8d1506cd2efd24fc6b3f649dc",
+      "score": 110,
+      "content": "SPDX-License-Identifier: CC0-1.0\nSPDX-FileCopyrightText: 2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/counter-update/after-updating-counter.ini",
+      "sha": null,
+      "content_sha256": "595517b201e21444beeb2fa5b61872ff459d91d9e3d45bf09665235fa4c82512",
+      "score": 110,
+      "content": "[master-key]\nalgorithm=2\nchallenge=G8MxLVGBZDbJ0ieJMUV5AV90YazOD4tE\ncpu=1\nlength=32\nmemory=8192\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nsalt=\"MDEyMzQ1Njc4OUFCQ0RFRg==\"\n\n[%7B072a645d-6c26-57cc-81eb-d9ef3b9b39e2%7D]\naccount=valid-hotp-sample-1\nchecksum=false\ncounter=1\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\npinLength=6\nsecret=[REDACTED]\ntype=hotp\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": "autotests/account/storage/resources/storage-lifecycles/after-removing.ini",
+      "sha": null,
+      "content_sha256": "59b710d320eb83146c186229f861ccb461c0fdef4823060d5b10c74b790e1172",
+      "score": 110,
+      "content": "[master-key]\nalgorithm=2\nchallenge=G8MxLVGBZDbJ0ieJMUV5AV90YazOD4tE\ncpu=1\nlength=32\nmemory=8192\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nsalt=\"MDEyMzQ1Njc4OUFCQ0RFRg==\"\n"
+    },
+    {
+      "path": "autotests/account/storage/resources/counter-update/starting.ini",
+      "sha": null,
+      "content_sha256": "aef0f34823e256169017f7609e7998c1bd84982b4266811e933b9af4c744e359",
+      "score": 110,
+      "content": "[master-key]\nalgorithm=2\nchallenge=G8MxLVGBZDbJ0ieJMUV5AV90YazOD4tE\ncpu=1\nlength=32\nmemory=8192\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\nsalt=\"MDEyMzQ1Njc4OUFCQ0RFRg==\"\n\n[%7B072a645d-6c26-57cc-81eb-d9ef3b9b39e2%7D]\naccount=valid-hotp-sample-1\ncounter=0\nnonce=QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB\npinLength=6\nsecret=[REDACTED]\ntype=hotp\n",
+      "redaction_applied": true,
+      "redaction_reasons": [
+        "secret_assignment"
+      ]
+    },
+    {
+      "path": ".kde-ci.yml",
+      "sha": null,
+      "content_sha256": "ac81bddb4dcb363221d38de52190b5b22755ac7f110d2858b05ffe3c88c3fa9e",
+      "score": 107,
+      "content": "# SPDX-FileCopyrightText: None\n# SPDX-License-Identifier: CC0-1.0\n\nDependencies:\n - 'on': ['@all']\n   'require':\n    'frameworks/extra-cmake-modules': '@latest-kf6'\n    'frameworks/ki18n': '@latest-kf6'\n    'frameworks/kirigami': '@latest-kf6'\n    'frameworks/kconfig': '@latest-kf6'\n    'frameworks/kcoreaddons': '@latest-kf6'\n    'frameworks/kguiaddons': '@latest-kf6'\n    'frameworks/kwidgetsaddons': '@latest-kf6'\n    'frameworks/prison': '@latest-kf6'\n    'libraries/kirigami-addons': '@latest-kf6'\n\n - 'on': ['Linux', 'FreeBSD']\n   'require':\n    'frameworks/kdbusaddons': '@latest-kf6'\n    'frameworks/kwindowsystem': '@latest-kf6'\n    'frameworks/qqc2-desktop-style': '@latest-kf6'\n\nOptions:\n require-passing-tests-on: ['@all']\n"
+    },
+    {
+      "path": ".gitlab-ci.yml",
+      "sha": null,
+      "content_sha256": "67e683fe5cf1147558ba6d21ed0be6e0220f97df7134bfffd6246aa1c6a83ca7",
+      "score": 107,
+      "content": "# SPDX-FileCopyrightText: None\n# SPDX-License-Identifier: CC0-1.0\n\ninclude:\n  - project: sysadmin/ci-utilities\n    file:\n      - /gitlab-templates/linux-qt6.yml\n      - /gitlab-templates/linux-qt6-next.yml\n      - /gitlab-templates/freebsd-qt6.yml\n      - /gitlab-templates/android-qt6.yml\n      - /gitlab-templates/flatpak.yml\n      - /gitlab-templates/craft-android-qt6-apks.yml\n      - /gitlab-templates/xml-lint.yml\n      - /gitlab-templates/yaml-lint.yml\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "ea1391c85ebb7cdb65c8049aa12723b96037c3673837fcf9cd45382e443d53a4",
+      "score": 100,
+      "content": "<!--\n  - SPDX-License-Identifier: CC0-1.0\n  - SPDX-FileCopyrightText: 2019 Bhushan Shah <bshah@kde.org>\n  - SPDX-FileCopyrightText: 2019-2020 Johan Ouwerkerk <jm.ouwerkerk@gmail.com>\n -->\n\n# <img src=\"keysmith.svg\" width=\"40\"/> Keysmith\n\n[![pipeline status](https://invent.kde.org/bshah/keysmith/badges/master/pipeline.svg)](https://invent.kde.org/bshah/keysmith/commits/master)\n\nKeysmith is an application to generate two-factor authentication (2FA) tokens when logging in to your (online) accounts. Currently it supports both HOTP and TOTP tokens.\n\n<a href='https://flathub.org/apps/details/org.kde.keysmith'><img width='190px' alt='Download on Flathub' src='https://flathub.org/assets/badges/flathub-badge-i-en.png'/></a>\n\n![Keysmith Main Window](https://cdn.kde.org/screenshots/keysmith/keysmith.png)\n\nSome todo items include:\n\n - QR code scanning\n - Backup and Restore of accounts\n\nOriginally this code was based largely on the [authenticator-ng](https://github.com/dobey/authenticator-ng) application by Rodney Dawes and Michael Zanetti for Ubuntu Touch.\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 10,
+  "sensitive_files_skipped": [
+    {
+      "path": "autotests/secrets/CMakeLists.txt",
+      "sha": "c03988e43c2ed4734e5ab3e609e7fb2fdc97a8db",
+      "size": 373,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "autotests/secrets/encrypt-decrypt-rt.cpp",
+      "sha": "5038788bd9f8b2cc92d2babe90f14111421ba293",
+      "size": 4580,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "autotests/secrets/key-derivation.cpp",
+      "sha": "c1b3e49720fb7b32b8036d5db48801de8c36f35f",
+      "size": 2148,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "autotests/secrets/test-utils/CMakeLists.txt",
+      "sha": "c2b3674ff14773c64e8ec7e78e4aca36ca168f1c",
+      "size": 282,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "autotests/secrets/test-utils/random.cpp",
+      "sha": "de1bd87a7b3ea5646f4a9abe9cd49f0d3d23ac6a",
+      "size": 279,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "autotests/secrets/test-utils/random.h",
+      "sha": "ded839f65e7474870a57cb82387d71a5b54ff5ee",
+      "size": 285,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "src/secrets/CMakeLists.txt",
+      "sha": "bed0384ea94154553f559e32e7af619121d2ae65",
+      "size": 257,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "src/secrets/secrets.cpp",
+      "sha": "a6aa217f5c93cf48267c2609a6ce22be5a55e624",
+      "size": 10254,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "src/secrets/secrets.h",
+      "sha": "2fb4fee04e9460f53c91c2f2df735e982e82e394",
+      "size": 3471,
+      "reason": "sensitive_path"
+    },
+    {
+      "path": "src/secrets/sodium_cpp.h",
+      "sha": "32552c519a2170a87dd973eef85b77488068e6c6",
+      "size": 217,
+      "reason": "sensitive_path"
+    }
+  ],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-20T10:57:08.869402+00:00"
+}

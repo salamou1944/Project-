@@ -1,0 +1,174 @@
+{
+  "canonical_source": "github:weaviate/reranker-transformers",
+  "repo": "weaviate/reranker-transformers",
+  "revision_sha": "35ec43ddc78da7d2b7520a73106de2f68ec965e6",
+  "default_branch": "main",
+  "pushed_at": "2026-12-07T09:39:13Z",
+  "repo_updated_at": "2026-03-16T06:44:48Z",
+  "license": "BSD-3-Clause",
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "cicd/test.sh",
+      "sha": null,
+      "content_sha256": "cb8c3c0f119e52b90008bdca806d1609a0231fa32a98f31b67b2f9f7f369a6bd",
+      "score": 165,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\nlocal_repo=${LOCAL_REPO?Variable LOCAL_REPO is required}\n\npip3 install -r requirements-test.txt\n\ndocker run -d -it -p \"8000:8080\" \"$local_repo\"\n\npython3 smoke_tests.py\n"
+    },
+    {
+      "path": ".github/workflows/main.yaml",
+      "sha": null,
+      "content_sha256": "79083bf4c9962ac2cba70657ec1e69d424add53188fb0aa7664cb877f8b709d3",
+      "score": 126,
+      "content": "name: Main\non:\n  push:\n    branches:\n      - main\n    paths-ignore:\n      - README.md\n      - LICENSE\n  pull_request:\n\njobs:\n  build:\n    uses: ./.github/workflows/workflow-build.yaml\n    secrets: inherit\n    permissions:\n      contents: read\n      id-token: write  # Docker Hub OIDC login in the called workflow\n"
+    },
+    {
+      "path": ".github/workflows/create-release.yaml",
+      "sha": null,
+      "content_sha256": "bc00c65f7aab5d13f2ce7673fba5d74b3fc1d6da8c4f98466965ffd8a7adf965",
+      "score": 126,
+      "content": "name: Create Release\non:\n  push:\n    # run only on tags\n    tags:\n      - '**'\n\njobs:\n  build:\n    uses: ./.github/workflows/workflow-build.yaml\n    secrets: inherit\n    permissions:\n      contents: read\n      id-token: write  # Docker Hub OIDC login in the called workflow\n  gh-release:\n    name: Create a GitHub Release\n    if: startsWith(github.ref, 'refs/tags')\n    runs-on: ubuntu-latest\n    needs: [build]\n    steps:\n      - name: Create a GitHub Release\n        uses: softprops/action-gh-release@v1\n        with:\n          generate_release_notes: true\n          draft: true\n"
+    },
+    {
+      "path": ".github/workflows/workflow-build.yaml",
+      "sha": null,
+      "content_sha256": "df55b90605823317f26860cd451887e3ae9eaaee9aab9494f408d477fae3d465",
+      "score": 126,
+      "content": "on:\n  workflow_call:\n\njobs:\n  build-image:\n    name: Build image (${{ matrix.model.name }}, ${{ matrix.platform.arch }})\n    # Each platform builds on a native runner: torch crashes under QEMU emulation.\n    runs-on: ${{ matrix.platform.runner }}\n    permissions:\n      contents: read\n      id-token: write  # Docker Hub OIDC login\n    strategy:\n      matrix:\n        model:\n          - name: cross-encoder/ms-marco-MiniLM-L-6-v2\n            tag_name: cross-encoder-ms-marco-MiniLM-L-6-v2\n          - name: cross-encoder/ms-marco-TinyBERT-L-2-v2\n            tag_name: cross-encoder-ms-marco-TinyBERT-L-2-v2\n          - name: cross-encoder/ms-marco-MiniLM-L-2-v2\n            tag_name: cross-encoder-ms-marco-MiniLM-L-2-v2\n          - name: BAAI/bge-reranker-v2-m3\n            tag_name: baai-bge-reranker-v2-m3\n        platform:\n          - arch: amd64\n            runner: ubicloud-standard-8\n          - arch: arm64\n            runner: ubicloud-standard-8-arm\n    env:\n      LOCAL_REPO: reranker-transformers\n      REMOTE_REPO: semitechnologies/reranker-transformers\n      MODEL_NAME: ${{ matrix.model.name }}\n      MODEL_TAG_NAME: ${{ matrix.model.tag_name }}\n    steps:\n      - uses: actions/checkout@v3\n      - uses: ./.github/actions/free-disk-space\n      - uses: actions/setup-python@v4\n        with:\n          python-version: \"3.11\"\n          cache: 'pip' # caching pip dependencies\n      - name: Login to Docker Hub\n        if: ${{ !github.event.pull_request.head.repo.fork }}  # no PRs from fork\n        uses: ./.github/actions/docker-login-oidc\n        with:\n          namespace: semitechnologies\n          connection-id: ${{ secrets.DOCKERHUB_OIDC_PULL_CONNECTIONID }}\n      - name: Build and test\n        run: |\n          cicd/build.sh\n          cicd/test.sh\n      - name: Login to Docker Hub for push\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        uses: ./.github/actions/docker-login-oidc\n        with:\n          namespace: semitechnologies\n          connection-id: ${{ secrets.DOCKERHUB_OIDC_PUSH_CONNECTIONID }}\n      - name: Push by digest\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        env:\n          DIGEST_DIR: ${{ runner.temp }}/digests\n        run: cicd/docker_push.sh\n      - name: Upload digest\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: digests-${{ matrix.model.tag_name }}-${{ matrix.platform.arch }}\n          path: ${{ runner.temp }}/digests/*\n          if-no-files-found: error\n          retention-days: 1\n  build-custom-image:\n    name: Build custom image (${{ matrix.platform.arch }})\n    runs-on: ${{ matrix.platform.runner }}\n    permissions:\n      contents: read\n      id-token: write  # Docker Hub OIDC login\n    strategy:\n      matrix:\n        platform:\n          - arch: amd64\n            runner: ubuntu-latest\n          - arch: arm64\n            runner: ubuntu-24.04-arm\n    env:\n      LOCAL_REPO: reranker-transformers\n      REMOTE_REPO: semitechnologies/reranker-transformers\n    steps:\n      - uses: actions/checkout@v3\n      - uses: ./.github/actions/free-disk-space\n      - uses: actions/setup-python@v4\n        with:\n          python-version: \"3.11\"\n      - name: Login to Docker Hub\n        if: ${{ !github.event.pull_request.head.repo.fork }}  # no PRs from fork\n        uses: ./.github/actions/docker-login-oidc\n        with:\n          namespace: semitechnologies\n          connection-id: ${{ secrets.DOCKERHUB_OIDC_PULL_CONNECTIONID }}\n      - name: Build custom image\n        run: cicd/build_custom_base.sh\n      - name: Login to Docker Hub for push\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        uses: ./.github/actions/docker-login-oidc\n        with:\n          namespace: semitechnologies\n          connection-id: ${{ secrets.DOCKERHUB_OIDC_PUSH_CONNECTIONID }}\n      - name: Push by digest\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        env:\n          DIGEST_DIR: ${{ runner.temp }}/digests\n        run: cicd/docker_push_custom_base.sh\n      - name: Upload digest\n        if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: digests-custom-${{ matrix.platform.arch }}\n          path: ${{ runner.temp }}/digests/*\n          if-no-files-found: error\n          retention-days: 1\n  merge-images:\n    name: Merge multi-arch images\n    needs: [build-image, build-custom-image]\n    if: ${{ !github.event.pull_request.head.repo.fork && startsWith(github.ref, 'refs/tags') }}\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      id-token: write  # Docker Hub OIDC login\n    env:\n      REMOTE_REPO: semitechnologies/reranker-transformers\n    steps:\n      - uses: actions/checkout@v3\n      - name: Download digests\n        uses: actions/download-artifact@v4\n        with:\n          pattern: digests-*\n          path: ${{ runner.temp }}/digests\n      - name: Login to Docker Hub for push\n        uses: ./.github/actions/docker-login-oidc\n        with:\n          namespace: semitechnologies\n          connection-id: ${{ secrets.DOCKERHUB_OIDC_PUSH_CONNECTIONID }}\n      - name: Merge and push tags\n        env:\n          DIGESTS_ROOT: ${{ runner.temp }}/digests\n        run: cicd/docker_merge.sh\n"
+    },
+    {
+      "path": ".github/actions/docker-login-oidc/action.yml",
+      "sha": null,
+      "content_sha256": "4d8674fe611705fd630e569725e4de9a8c8cd46faa6bee434170c18d930b37aa",
+      "score": 111,
+      "content": "name: Docker Hub login through OIDC (with retry)\ndescription: >-\n  Log in to Docker Hub through an organization OIDC connection instead of a\n  stored token, retrying through transient flakes. The calling job needs the\n  `id-token: write` permission.\ninputs:\n  namespace:\n    description: Docker Hub organization namespace that owns the OIDC connection\n    required: true\n  connection-id:\n    description: Docker Hub OIDC connection ID\n    required: true\n  expire-in:\n    description: >-\n      Docker Hub token lifetime in seconds, 300 to 21600. It must outlast the\n      job's last registry call: once it expires, pushes and pulls fail instead\n      of falling back to anonymous access.\n    required: false\n    default: \"3600\"\nruns:\n  using: composite\n  # login-action retries the token exchange only on HTTP 429, so retry the\n  # whole login here.\n  steps:\n    - name: Log in (attempt 1)\n      id: attempt-1\n      continue-on-error: true\n      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0\n      env:\n        DOCKERHUB_OIDC_CONNECTIONID: ${{ inputs.connection-id }}\n        DOCKERHUB_OIDC_EXPIREIN: ${{ inputs.expire-in }}\n      with:\n        username: ${{ inputs.namespace }}\n    - name: Wait before retrying\n      if: steps.attempt-1.outcome == 'failure'\n      shell: bash\n      run: sleep 30\n    - name: Log in (attempt 2)\n      id: attempt-2\n      if: steps.attempt-1.outcome == 'failure'\n      continue-on-error: true\n      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0\n      env:\n        DOCKERHUB_OIDC_CONNECTIONID: ${{ inputs.connection-id }}\n        DOCKERHUB_OIDC_EXPIREIN: ${{ inputs.expire-in }}\n      with:\n        username: ${{ inputs.namespace }}\n    - name: Wait before retrying\n      if: steps.attempt-2.outcome == 'failure'\n      shell: bash\n      run: sleep 30\n    - name: Log in (attempt 3)\n      if: steps.attempt-2.outcome == 'failure'\n      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0\n      env:\n        DOCKERHUB_OIDC_CONNECTIONID: ${{ inputs.connection-id }}\n        DOCKERHUB_OIDC_EXPIREIN: ${{ inputs.expire-in }}\n      with:\n        username: ${{ inputs.namespace }}\n"
+    },
+    {
+      "path": ".github/actions/free-disk-space/action.yml",
+      "sha": null,
+      "content_sha256": "8197de651362d5698c8686f70dfb2b78e206a4d2eee086afb00a12c228dede89",
+      "score": 111,
+      "content": "name: 'Free Disk Space'\ndescription: 'Removes preinstalled SDKs and tools that the runner image ships but these jobs never use'\n\nruns:\n  using: composite\n  steps:\n    - uses: insightsengineering/disk-space-reclaimer@v1\n      with:\n        android: true\n        dotnet: true\n        # Only removes /opt/ghc, which Ubuntu 26.04 doesn't have; GHCup is removed below.\n        haskell: false\n        large-packages: false\n        docker-images: false\n        swap-storage: false\n        tools-cache: false\n    # The jobs only need git, Docker and the cached Python, so delete other unused\n    # toolchains directly instead of the slow apt-based large-packages option.\n    - name: Remove unused toolchains\n      shell: bash\n      run: |\n        sudo rm -rf \\\n          /usr/local/.ghcup \\\n          /usr/share/swift \\\n          /usr/lib/jvm \\\n          \"$AGENT_TOOLSDIRECTORY\"/{CodeQL,PyPy,go,node,Ruby} \\\n          /opt/microsoft \\\n          /usr/local/share/powershell \\\n          /opt/az \\\n          /opt/google-cloud-sdk \\\n          /usr/lib/google-cloud-sdk \\\n          /opt/google/chrome \\\n          /usr/local/share/chromium \\\n          \"$HOME\"/.rustup \\\n          \"$HOME\"/.cargo \\\n          /home/linuxbrew \\\n          /usr/local/share/vcpkg\n        df -h /\n"
+    },
+    {
+      "path": "cicd/build_custom_base.sh",
+      "sha": null,
+      "content_sha256": "efc3faaf4e7cec4d048a33d992de8307b39af4073d45a5e415e60035936c207d",
+      "score": 105,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\ndocker build -f custom.Dockerfile -t \"custom-base\" .\n"
+    },
+    {
+      "path": "cicd/docker_merge.sh",
+      "sha": null,
+      "content_sha256": "0f40279ff1f439b858033a86374bda61e053e3cdc2cc30c02db81347e00e55b8",
+      "score": 105,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\nremote_repo=${REMOTE_REPO?Variable REMOTE_REPO is required}\ndigests_root=${DIGESTS_ROOT?Variable DIGESTS_ROOT is required}\ngit_tag=$GITHUB_REF_NAME\n\n# Every image (a model's tag name, or \"custom\") has one digest directory per\n# platform: $DIGESTS_ROOT/digests-<image>-amd64 and .../digests-<image>-arm64.\nplatforms=(amd64 arm64)\n\nfunction main() {\n  if [ -z \"$git_tag\" ] || [ \"$GITHUB_REF_TYPE\" != \"tag\" ]; then\n    echo \"Not a tag build, nothing to merge\"\n    exit 0\n  fi\n\n  for amd64_dir in \"$digests_root\"/digests-*-amd64; do\n    image=$(basename \"$amd64_dir\")\n    image=${image#digests-}\n    image=${image%-amd64}\n    merge \"$image\"\n  done\n}\n\nfunction merge() {\n  local image=$1\n  local sources=()\n\n  for platform in \"${platforms[@]}\"; do\n    local dir=\"$digests_root/digests-$image-$platform\"\n    local digests=(\"$dir\"/*)\n    if [ \"${#digests[@]}\" -ne 1 ] || [ ! -f \"${digests[0]}\" ]; then\n      echo \"Expected exactly one $platform digest for $image in $dir\"\n      exit 1\n    fi\n    sources+=(\"$remote_repo@sha256:$(basename \"${digests[0]}\")\")\n  done\n\n  echo \"Tag & Push $remote_repo:$image, $remote_repo:$image-latest, $remote_repo:$image-$git_tag\"\n  docker buildx imagetools create \\\n    --tag \"$remote_repo:$image\" \\\n    --tag \"$remote_repo:$image-latest\" \\\n    --tag \"$remote_repo:$image-$git_tag\" \\\n    \"${sources[@]}\"\n  docker buildx imagetools inspect \"$remote_repo:$image-$git_tag\"\n}\n\nmain \"${@}\"\n"
+    },
+    {
+      "path": "cicd/docker_push.sh",
+      "sha": null,
+      "content_sha256": "59a3499c2328f4570ddcb92c2ee49171a05ea1366b433f16a2eaca03b766b87a",
+      "score": 105,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\nremote_repo=${REMOTE_REPO?Variable REMOTE_REPO is required}\nmodel_name=${MODEL_NAME?Variable MODEL_NAME is required}\ndigest_dir=${DIGEST_DIR?Variable DIGEST_DIR is required}\ngit_tag=$GITHUB_REF_NAME\n\nfunction main() {\n  echo \"git ref type is $GITHUB_REF_TYPE\"\n  echo \"git ref name is $GITHUB_REF_NAME\"\n  echo \"git tag is $git_tag\"\n  push_digest\n}\n\n# Builds and pushes the image for the runner's own platform, untagged. The\n# per-platform digests are combined into the release tags by docker_merge.sh.\nfunction push_digest() {\n  if [ ! -z \"$git_tag\" ] && [ \"$GITHUB_REF_TYPE\" == \"tag\" ]; then\n    docker buildx create --use\n    metadata_file=$(mktemp)\n\n    echo \"Push $remote_repo by digest for $(docker version -f '{{.Server.Os}}/{{.Server.Arch}}')\"\n    docker buildx build \\\n      --build-arg \"MODEL_NAME=$model_name\" \\\n      --output \"type=image,name=$remote_repo,push-by-digest=true,name-canonical=true,push=true\" \\\n      --metadata-file \"$metadata_file\" \\\n      .\n\n    digest=$(jq -r '.\"containerimage.digest\"' \"$metadata_file\")\n    mkdir -p \"$digest_dir\"\n    touch \"$digest_dir/${digest#sha256:}\"\n  fi\n}\n\nmain \"${@}\"\n"
+    },
+    {
+      "path": "cicd/docker_push_custom_base.sh",
+      "sha": null,
+      "content_sha256": "cc72f93f8d8a428750e33dda6cfdd2cb42ad7c33794ed8974460a7e564eb58e5",
+      "score": 105,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\nremote_repo=${REMOTE_REPO?Variable REMOTE_REPO is required}\ndigest_dir=${DIGEST_DIR?Variable DIGEST_DIR is required}\ngit_tag=$GITHUB_REF_NAME\n\nfunction main() {\n  echo \"git ref type is $GITHUB_REF_TYPE\"\n  echo \"git ref name is $GITHUB_REF_NAME\"\n  echo \"git tag is $git_tag\"\n  push_digest\n}\n\n# Builds and pushes the image for the runner's own platform, untagged. The\n# per-platform digests are combined into the release tags by docker_merge.sh.\nfunction push_digest() {\n  if [ ! -z \"$git_tag\" ] && [ \"$GITHUB_REF_TYPE\" == \"tag\" ]; then\n    docker buildx create --use\n    metadata_file=$(mktemp)\n\n    echo \"Push $remote_repo by digest for $(docker version -f '{{.Server.Os}}/{{.Server.Arch}}')\"\n    docker buildx build -f custom.Dockerfile \\\n      --output \"type=image,name=$remote_repo,push-by-digest=true,name-canonical=true,push=true\" \\\n      --metadata-file \"$metadata_file\" \\\n      .\n\n    digest=$(jq -r '.\"containerimage.digest\"' \"$metadata_file\")\n    mkdir -p \"$digest_dir\"\n    touch \"$digest_dir/${digest#sha256:}\"\n  fi\n}\n\nmain \"${@}\"\n"
+    },
+    {
+      "path": "cicd/build.sh",
+      "sha": null,
+      "content_sha256": "9ff3ddef83a5bc29e8fa725b932e51f5e94bb1a57aa6bb06f7b5ed07b381256a",
+      "score": 105,
+      "content": "#!/usr/bin/env bash\n\nset -eou pipefail\n\nlocal_repo=${LOCAL_REPO?Variable LOCAL_REPO is required}\nmodel_name=${MODEL_NAME?Variable MODEL_NAME is required}\n\ndocker build --build-arg \"MODEL_NAME=$model_name\" -t \"$local_repo\" .\n"
+    },
+    {
+      "path": "README.md",
+      "sha": null,
+      "content_sha256": "34dad7c87f250da23728bf01093b560431732f2c1ff7b42a778c2c78cc654b86",
+      "score": 100,
+      "content": "# Cross ranker transformers module\n\nThe inference container for Weaviate's reranker-transformers module\n\n📚 Documentation\n-----------------\n\nDocumentation for this module can be found [here](https://weaviate.io/developers/weaviate/current/reader-generator-modules/reranker-transformers.html).\n\n📦 Requirements\n----------------\n\n1. Create a new virtual environment\n\n```sh\npython3 -m venv .venv\nsource .venv/bin/activate\n```\n\n2. Install all module and test dependencies\n\n```sh\npip3 install -r requirements.txt\npip3 install -r requirements-test.txt\n```\n\n3. Download the model locally\n\n```sh\nMODEL_NAME=cross-encoder/ms-marco-MiniLM-L-6-v2 ./download.py\n```\n\n5. Run the inference server\n\n```sh\nuvicorn app:app --host 0.0.0.0 --port 8000\n```\n\n💡 Testing\n----------\n\nFor sanity checks that to check that all works properly you can run our smoke tests against your server\n\n```sh\npython3 smoke_tests.py\n```\n\n🐳 Docker support\n-----------------\n\nIn order to build locally a docker image one can run this command in project's root folder\n\n```sh\nLOCAL_REPO=\"local-reranker\" MODEL_NAME=\"cross-encoder/ms-marco-MiniLM-L-6-v2\" ./cicd/build.sh\n```\n\nIn order to test the built docker image run this command in project's root folder\n\n```sh\nLOCAL_REPO=\"local-reranker\" ./cicd/test.sh\n```\n\n🔗 Useful Resources\n--------------------\n\n- [HuggingFace cross-encoder/ms-marco-MiniLM-L-6-v2 model description](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2)\n"
+    },
+    {
+      "path": "smoke_tests.py",
+      "sha": null,
+      "content_sha256": "8c2f72e63df2efd1d8748bdf56dfcb1413cb68de836c71777d651e7a85e0a226",
+      "score": 95,
+      "content": "import json\nimport unittest\nimport requests\nimport time\n\nclass SmokeTest(unittest.TestCase):\n    def setUp(self):\n        self.url = 'http://localhost:8000'\n\n        for i in range(0, 100):\n            try:\n                res = requests.get(self.url + '/.well-known/ready')\n                if res.status_code == 204:\n                    return\n                else:\n                    raise Exception(\n                            \"status code is {}\".format(res.status_code))\n            except Exception as e:\n                print(\"Attempt {}: {}\".format(i, e))\n                time.sleep(1)\n\n        raise Exception(\"did not start up\")\n\n    def testWellKnownReady(self):\n        res = requests.get(self.url + '/.well-known/ready')\n\n        self.assertEqual(res.status_code, 204)\n\n    def testWellKnownLive(self):\n        res = requests.get(self.url + '/.well-known/live')\n\n        self.assertEqual(res.status_code, 204)\n\n    def testMeta(self):\n        res = requests.get(self.url + '/meta')\n\n        self.assertEqual(res.status_code, 200)\n        self.assertIsInstance(res.json(), dict)\n\n    def testRerank(self):\n        url = 'http://localhost:8000/rerank'\n        propertyText = \"\"\"\n        The ref2Vec-centroid module is used to calculate object vectors based on the centroid of referenced vectors.\n        The idea is that this centroid vector would be calculated from the vectors of an object's references, enabling\n        associations between clusters of objects. This is useful in applications such as making suggestions\n        based on the aggregation of a user's actions or preferences.\n        \"\"\"\n\n        req_body = {'query': 'What is ref2vec?', 'property': propertyText}\n        res = requests.post(url, json=req_body)\n        resBody = res.json()\n\n        self.assertEqual(200, res.status_code)\n        self.assertEqual(resBody['query'], req_body['query'])\n        self.assertEqual(resBody['property'], req_body['property'])\n        self.assertTrue(resBody['score'] != 0)\n\n    def testBatchRerank(self):\n        url = 'http://localhost:8000/rerank'\n        text1 = \"\"\"\n        The ref2Vec-centroid module is used to calculate object vectors based on the centroid of referenced vectors.\n        The idea is that this centroid vector would be calculated from the vectors of an object's references, enabling\n        associations between clusters of objects. This is useful in applications such as making suggestions\n        based on the aggregation of a user's actions or preferences.\n        \"\"\"\n        text2 = \"SpaceX is a global company that does projects for NASA\"\n        text3 = \"Weaviate is a AI-first database.\"\n        documents = [text1, text2, text3]\n\n        req_body = {'query': 'What is ref2vec?', 'property': text1, 'documents': documents}\n        res = requests.post(url, json=req_body)\n        resBody = res.json()\n\n        self.assertEqual(200, res.status_code)\n        self.assertEqual(resBody['query'], req_body['query'])\n        self.assertIsNone(resBody['property'])\n        self.assertIsNone(resBody['score'])\n        self.assertEqual(len(resBody['scores']), len(documents))\n        self.assertEqual(resBody['scores'][0]['document'], documents[0])\n        self.assertEqual(resBody['scores'][1]['document'], documents[1])\n        self.assertEqual(resBody['scores'][2]['document'], documents[2])\n        self.assertTrue(resBody['scores'][0]['score'] != 0)\n        self.assertTrue(resBody['scores'][1]['score'] != 0)\n        self.assertTrue(resBody['scores'][2]['score'] != 0)\n\n    def testRerankWithoutContentType(self):\n        url = 'http://localhost:8000/rerank'\n        documents = [\"Weaviate is a AI-first database.\", \"SpaceX is a global company that does projects for NASA\"]\n        # Same body and headers as Weaviate's reranker client.\n        body = json.dumps({'query': 'What is Weaviate?', 'documents': documents, 'property': ''})\n        res = requests.post(url, data=body, headers={'Content-Type': None})\n        resBody = res.json()\n\n        self.assertEqual(200, res.status_code)\n        self.assertEqual(len(resBody['scores']), len(documents))\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "path": "requirements.txt",
+      "sha": null,
+      "content_sha256": "894bb238865d81796aa6550c74d9a9a8a862fd5ef385558abd4b59e673e55fa4",
+      "score": 85,
+      "content": "torch==2.15.0\ntransformers==5.26.0\nsentence-transformers==6.3.0\npydantic==2.14.4\nfastapi==0.165.2\nuvicorn==0.55.0\n"
+    },
+    {
+      "path": "custom.Dockerfile",
+      "sha": null,
+      "content_sha256": "21336ca908afc8f7e425c19c8ebac3d8ebe1031bd3b33335750c9cc381706d75",
+      "score": 85,
+      "content": "FROM python:3.11-slim\n\nWORKDIR /app\n\nRUN apt-get update\nRUN pip install --no-cache-dir --upgrade pip setuptools\n\nCOPY requirements.txt .\nRUN pip3 install --no-cache-dir -r requirements.txt\n\nCOPY . .\n\nENTRYPOINT [\"/bin/sh\", \"-c\"]\nCMD [\"uvicorn app:app --host 0.0.0.0 --port 8080\"]\n"
+    },
+    {
+      "path": "Dockerfile",
+      "sha": null,
+      "content_sha256": "e6eabaafb872a0dfa5f4a98f9205cc4616f9c1ca8c95f14a4bfb0efb6237d271",
+      "score": 85,
+      "content": "FROM python:3.11-slim AS base_image\n\nWORKDIR /app\n\nRUN apt-get update\nRUN pip install --no-cache-dir --upgrade pip setuptools\n\nCOPY requirements.txt .\nRUN pip3 install --no-cache-dir -r requirements.txt\n\nFROM base_image AS download_model\n\nWORKDIR /app\n\nARG MODEL_NAME\nCOPY download.py .\nRUN ./download.py\n\nFROM base_image AS reranker_transformers\n\nWORKDIR /app\nCOPY --from=download_model /app/models /app/models\nCOPY . .\n\nENTRYPOINT [\"/bin/sh\", \"-c\"]\nCMD [\"uvicorn app:app --host 0.0.0.0 --port 8080\"]\n"
+    },
+    {
+      "path": "requirements-test.txt",
+      "sha": null,
+      "content_sha256": "0d0d2938e5443f318fc97363f42cffe3309df1b718cc2bf713263a68cb7bbee5",
+      "score": 60,
+      "content": "requests==2.34.2\n"
+    },
+    {
+      "path": "meta.py",
+      "sha": null,
+      "content_sha256": "1a10c68e9628bac5bb44e78fa9ef2c2bd770e4dc851113cea73fa85126743f55",
+      "score": 35,
+      "content": "from transformers import AutoConfig\n\nclass Meta:\n    config: AutoConfig\n\n    def __init__(self, model_path):\n        self.config = AutoConfig.from_pretrained(model_path)\n\n    def get(self):\n        return {\n            'model': self.config.to_dict()\n        }\n"
+    },
+    {
+      "path": "download.py",
+      "sha": null,
+      "content_sha256": "059c979c09e23a71c8da5424295fda31f14f295fa020f6a891730bc2bb570b5e",
+      "score": 35,
+      "content": "#!/usr/bin/env python3\n\nfrom sentence_transformers.cross_encoder import CrossEncoder\nimport os\nimport sys\n\nmodel_dir = './models/model'\nmodel_name = os.getenv('MODEL_NAME') # Model name is passed in when you build the container, the bash script for this is in the readme\nif model_name is None or model_name == \"\":\n    print(\"Fatal: MODEL_NAME is required\")\n    sys.exit(1)\n\nprint(\"Downloading model {} from huggingface model hub\".format(model_name))\n\n# Currently coupling model inference and tokenization in the Sentence Transformers library\nmodel = CrossEncoder(model_name)\nmodel.save_pretrained(model_dir)\n\nprint(\"Success\")\n"
+    },
+    {
+      "path": "crossencoder.py",
+      "sha": null,
+      "content_sha256": "467911a3ecabe96399369abd17954e98c1028330c48cdc09aa0130bb9f216408",
+      "score": 35,
+      "content": "from sentence_transformers.cross_encoder import CrossEncoder\nfrom pydantic import BaseModel\nfrom typing import Optional\nimport asyncio\nfrom concurrent.futures import ThreadPoolExecutor\nfrom threading import Lock\n\nclass CrossEncoderInput(BaseModel):\n    query: str\n    property: Optional[str] = None\n    documents: Optional[list[str]] = None\n\nclass DocumentScore(BaseModel):\n    document: str\n    score: float\n\nclass CrossEncoderResponse(BaseModel):\n    query: str\n    scores: Optional[list[DocumentScore]] = None\n    property: Optional[str] = None\n    score: Optional[float] = None\n\nclass CrossEncoderRanker:\n    lock: Lock\n    executor: ThreadPoolExecutor\n    model: CrossEncoder\n\n    def __init__(self, model_path: str, cuda_support: bool, cuda_core: str):\n        self.lock = Lock()\n        self.executor = ThreadPoolExecutor()\n        device = cuda_core if cuda_support else 'cpu'\n        self.model = CrossEncoder(model_path, device=device)\n\n    def _batch_rerank(self, item: CrossEncoderInput) -> CrossEncoderResponse:\n        sentences = []\n        [sentences.append([item.query, document]) for document in item.documents]\n        scores = self.model.predict(sentences)\n        documentScores = []\n        for i in range(len(scores)):\n            documentScores.append(DocumentScore(document=item.documents[i], score=scores[i]))\n        return CrossEncoderResponse(query=item.query, scores=documentScores)\n\n    def _perform_rerank(self, item: CrossEncoderInput) -> CrossEncoderResponse:\n        if item.documents is not None:\n            return self._batch_rerank(item)\n\n        cross_inp = [item.query, item.property]\n        score = self.model.predict(cross_inp).astype(float)\n        return CrossEncoderResponse(query=item.query, property=item.property, score=score)\n\n    def _rerank(self, item: CrossEncoderInput) -> CrossEncoderResponse:\n        with self.lock:\n            return self._perform_rerank(item)\n\n    async def do(self, item: CrossEncoderInput):\n        return await asyncio.wrap_future(self.executor.submit(self._rerank, item))\n"
+    },
+    {
+      "path": "app.py",
+      "sha": null,
+      "content_sha256": "9bd73060eb97ab32ed6c39a0fda530a91cc0a31e416a2c60ac1db9e3545c9fc8",
+      "score": 35,
+      "content": "import os\nfrom logging import getLogger\nimport logging\nfrom fastapi import FastAPI, Response, status\nfrom crossencoder import CrossEncoderRanker, CrossEncoderInput\nfrom meta import Meta\n\n\n# Weaviate's reranker client sends requests without a Content-Type header.\napp = FastAPI(strict_content_type=False)\ncross_encoder = CrossEncoderRanker # not sure what the style convention is with this\nmeta_config : Meta\nlogger = getLogger('uvicorn')\nlogging.basicConfig(level=logging.INFO)\n\n\n\n@app.on_event(\"startup\")\ndef startup_event():\n    global cross_encoder\n    global meta_config\n\n    cuda_env = os.getenv(\"ENABLE_CUDA\")\n    cuda_support=False\n    cuda_core=\"\"\n\n    if cuda_env is not None and cuda_env == \"true\" or cuda_env == \"1\":\n        cuda_support=True\n        cuda_core = os.getenv(\"CUDA_CORE\")\n        if cuda_core is None or cuda_core == \"\":\n            cuda_core = \"cuda:0\"\n        logger.info(f\"CUDA_CORE set to {cuda_core}\")\n    else:\n        logger.info(\"Running on CPU\")\n\n    model_dir = './models/model'\n\n    cross_encoder = CrossEncoderRanker(model_dir, cuda_support, cuda_core)\n    meta_config = Meta(model_dir)\n\n\n@app.get(\"/.well-known/live\", response_class=Response)\n@app.get(\"/.well-known/ready\", response_class=Response)\ndef live_and_ready(response: Response):\n    response.status_code = status.HTTP_204_NO_CONTENT\n\n\n@app.get(\"/meta\")\ndef meta():\n    return meta_config.get()\n\n\n@app.post(\"/rerank\")\nasync def read_item(item: CrossEncoderInput, response: Response):\n    try:\n        return await cross_encoder.do(item)\n    except Exception as e:\n        logger.exception(\n            f\"Something went wrong while scoring the input.\"\n        )\n        response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR\n        return {\"error\": str(e)}\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-20T10:57:13.092540+00:00"
+}
