@@ -1,0 +1,41 @@
+{
+  "canonical_source": "github:restic/beta",
+  "repo": "restic/beta",
+  "revision_sha": "0273a8b278172e41d13add47f28f65ba6090f0fa",
+  "default_branch": "master",
+  "pushed_at": "2026-12-26T21:29:04Z",
+  "repo_updated_at": "2026-12-08T10:19:33Z",
+  "license": null,
+  "topics": [],
+  "tree_truncated": false,
+  "state": "extracted",
+  "extraction_policy": {
+    "max_files": 24,
+    "max_file_bytes": 50000,
+    "max_source_bytes": 300000,
+    "raw_fetch": true,
+    "incremental": true
+  },
+  "files": [
+    {
+      "path": "go.mod",
+      "sha": null,
+      "content_sha256": "db32837afdbc9610f57dd9178ba17d08340a848f0f390b317857d2cac40bf35d",
+      "score": 85,
+      "content": "module github.com/restic/beta\n\ngo 1.15\n"
+    },
+    {
+      "path": "main.go",
+      "sha": null,
+      "content_sha256": "e5d0994d8a692ef7d9f0f103a5d57fc7a1f2a168046f18e8a2fa17317f99b16a",
+      "score": 35,
+      "content": "package main\n\nimport (\n\t\"fmt\"\n\t\"io/ioutil\"\n\t\"os\"\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"runtime\"\n\t\"strings\"\n\t\"sync\"\n\t\"time\"\n)\n\nfunc exists(dir string) bool {\n\t_, err := os.Stat(dir)\n\tif err != nil && os.IsNotExist(err) {\n\t\treturn false\n\t}\n\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\treturn true\n}\n\nfunc clone(url, dir string) error {\n\tfmt.Printf(\"clone repo %v\\n\", url)\n\tcmd := exec.Command(\"git\", \"clone\", \"--quiet\", url, dir)\n\tcmd.Stdout = os.Stdout\n\tcmd.Stderr = os.Stderr\n\n\treturn cmd.Run()\n}\n\nfunc update(dir string) error {\n\tcmd := exec.Command(\"git\", \"pull\", \"--quiet\")\n\tcmd.Stdout = os.Stdout\n\tcmd.Stderr = os.Stderr\n\tcmd.Dir = dir\n\n\treturn cmd.Run()\n}\n\nfunc commitID(dir string) string {\n\tcmd := exec.Command(\"git\", \"rev-parse\", \"HEAD\")\n\tcmd.Stderr = os.Stderr\n\tcmd.Dir = dir\n\n\tbuf, err := cmd.Output()\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n\treturn strings.TrimSpace(string(buf))\n}\n\n// getVersionFromGit returns a version string that identifies the currently\n// checked out git commit.\nfunc getVersionFromGit(repodir string) string {\n\tcmd := exec.Command(\"git\", \"describe\",\n\t\t\"--long\", \"--tags\", \"--dirty\", \"--always\")\n\tcmd.Dir = repodir\n\n\tout, err := cmd.Output()\n\tif err != nil {\n\t\tpanic(fmt.Sprintf(\"git describe returned error: %v\\n\", err))\n\t}\n\n\treturn strings.TrimSpace(string(out))\n}\n\nfunc readCurrentCommit(commitfile string) (string, error) {\n\tbuf, err := ioutil.ReadFile(commitfile)\n\tif os.IsNotExist(err) {\n\t\treturn \"\", nil\n\t}\n\n\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"reading commit failed: %w\", err)\n\t}\n\n\treturn string(buf), nil\n}\n\nfunc writeCurrentCommit(commitfile, commit string) error {\n\treturn ioutil.WriteFile(commitfile, []byte(commit), 0600)\n}\n\n// BuildTarget specifies an OS/architecture pair for compilation.\ntype BuildTarget struct {\n\tOS   string\n\tArch string\n}\n\n// BuildTargets is a list of OS/architecture pairs to build for.\nvar BuildTargets = []BuildTarget{\n\t{\"darwin\", \"amd64\"},\n\t{\"darwin\", \"arm64\"},\n\t{\"freebsd\", \"386\"},\n\t{\"freebsd\", \"amd64\"},\n\t{\"freebsd\", \"arm\"},\n\t{\"linux\", \"386\"},\n\t{\"linux\", \"amd64\"},\n\t{\"linux\", \"arm\"},\n\t{\"linux\", \"arm64\"},\n\t{\"linux\", \"ppc64le\"},\n\t{\"openbsd\", \"386\"},\n\t{\"openbsd\", \"amd64\"},\n\t{\"windows\", \"386\"},\n\t{\"windows\", \"amd64\"},\n}\n\n// symlinkAndRename atomically creates a symlink by using symlink+rename.\nfunc symlinkAndRename(oldname, newname string) error {\n\ttempname := filepath.Join(filepath.Dir(newname), \"symlink-\"+filepath.Base(oldname))\n\n\terr := os.Symlink(oldname, tempname)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"symlink: %w\", err)\n\t}\n\n\terr = os.Rename(tempname, newname)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"rename: %w\", err)\n\t}\n\n\treturn nil\n}\n\nfunc build(repodir, outputdir string) error {\n\tversion := getVersionFromGit(repodir)\n\tstart := time.Now()\n\toutputdir = filepath.Join(outputdir, fmt.Sprintf(\"restic-%v\", version))\n\n\tfmt.Printf(\"compiling %v\\n\", version)\n\n\terr := os.MkdirAll(outputdir, 0755)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"mkdir output dir failed: %w\", err)\n\t}\n\n\tch := make(chan BuildTarget)\n\n\tvar wg sync.WaitGroup\n\n\tfor i := 0; i < runtime.NumCPU(); i++ {\n\t\twg.Add(1)\n\n\t\tgo func() {\n\t\t\tdefer wg.Done()\n\n\t\t\tfor build := range ch {\n\t\t\t\tfilename := fmt.Sprintf(\"restic_%v_%v_%v\", version, build.OS, build.Arch)\n\n\t\t\t\tif build.OS == \"windows\" {\n\t\t\t\t\tfilename += \".exe\"\n\t\t\t\t}\n\n\t\t\t\tcmd := exec.Command(\"go\", \"build\", \"-o\", filepath.Join(outputdir, filename), \"./cmd/restic\")\n\t\t\t\tcmd.Stdout = os.Stdout\n\t\t\t\tcmd.Stderr = os.Stderr\n\t\t\t\tcmd.Dir = repodir\n\t\t\t\tcmd.Env = append(os.Environ(),\n\t\t\t\t\t\"GOOS=\"+build.OS,\n\t\t\t\t\t\"GOARCH=\"+build.Arch,\n\t\t\t\t\t\"CGO_ENABLED=0\",\n\t\t\t\t)\n\n\t\t\t\terr := cmd.Run()\n\t\t\t\tif err != nil {\n\t\t\t\t\tfmt.Fprintf(os.Stderr, \"compiling %v for %v/%v failed: %v\\n\",\n\t\t\t\t\t\tversion, build.OS, build.Arch, err)\n\t\t\t\t\tpanic(err)\n\t\t\t\t}\n\t\t\t}\n\t\t}()\n\t}\n\n\tfor _, target := range BuildTargets {\n\t\tch <- target\n\t}\n\n\tclose(ch)\n\n\twg.Wait()\n\n\tfmt.Printf(\"built version %v in %v\\n\", version, time.Since(start))\n\n\t// create new symlink \"latest\" pointing to the current dir\n\terr = symlinkAndRename(filepath.Base(outputdir), filepath.Join(filepath.Dir(outputdir), \"latest\"))\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tfor _, build := range BuildTargets {\n\t\tfilename := fmt.Sprintf(\"restic_%v_%v_%v\", version, build.OS, build.Arch)\n\t\tif build.OS == \"windows\" {\n\t\t\tfilename += \".exe\"\n\t\t}\n\n\t\tsymlink := fmt.Sprintf(\"latest_restic_%v_%v\", build.OS, build.Arch)\n\n\t\terr = symlinkAndRename(\n\t\t\tfilepath.Join(filepath.Base(outputdir), filename),\n\t\t\tfilepath.Join(filepath.Dir(outputdir), symlink))\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\n\treturn nil\n}\n\nconst (\n\trepodir      = \"restic.git\"\n\toutputdir    = \"/var/www/beta.restic.net\"\n\tcommitfile   = \"commit.current\"\n\tpollInterval = 5 * time.Minute\n)\n\nfunc goVersion() (string, error) {\n\tcmd := exec.Command(\"go\", \"version\")\n\tcmd.Stderr = os.Stderr\n\n\tbuf, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"detect go version failed: %w\", err)\n\t}\n\n\treturn string(buf), nil\n}\n\nfunc main() {\n\tv, err := goVersion()\n\tif err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"unable to get Go version: %v\\n\", err)\n\t\tos.Exit(1)\n\t}\n\n\tfmt.Printf(\"Go version %v\\n\", v)\n\n\tif !exists(repodir) {\n\t\terr := clone(\"https://github.com/restic/restic\", repodir)\n\t\tif err != nil {\n\t\t\tfmt.Fprintf(os.Stderr, \"clone error: %v\\n\", err)\n\t\t\tos.Exit(1)\n\t\t}\n\t}\n\n\tcommit, err := readCurrentCommit(commitfile)\n\tif err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"read state file %v: %v\\n\", commitfile, err)\n\t\tos.Exit(1)\n\t}\n\n\tfor {\n\t\terr := update(repodir)\n\t\tif err != nil {\n\t\t\tfmt.Fprintf(os.Stderr, \"error update: %v\\n\", err)\n\t\t\ttime.Sleep(pollInterval)\n\n\t\t\tcontinue\n\t\t}\n\n\t\tnewCommit := commitID(repodir)\n\n\t\tif commit != newCommit {\n\t\t\terr = build(repodir, outputdir)\n\t\t\tif err != nil {\n\t\t\t\tfmt.Fprintf(os.Stderr, \"MkdirAll(%v) failed: %v\\n\", outputdir, err)\n\t\t\t}\n\t\t}\n\n\t\tcommit = newCommit\n\n\t\terr = writeCurrentCommit(commitfile, commit)\n\t\tif err != nil {\n\t\t\tfmt.Fprintf(os.Stderr, \"write state file %v: %v\\n\", commitfile, err)\n\t\t}\n\n\t\ttime.Sleep(pollInterval)\n\t}\n}\n"
+    }
+  ],
+  "sensitive_files_skipped_count": 0,
+  "sensitive_files_skipped": [],
+  "sensitive_files_skipped_truncated": 0,
+  "fetch_errors": [],
+  "fetch_error_count": 0,
+  "generated_at": "2026-12-27T11:55:47.737747+00:00"
+}
